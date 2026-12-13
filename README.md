@@ -61,4 +61,4 @@ npx swarm-village uninstall-hooks
 
 ## Licence
 
-The code is MIT. The artwork is AI-generated; see [ASSETS.md](ASSETS.md).
+The code is MIT. The artwork in `public/assets/` is AI-generated and released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), so you can reuse it freely (see [ASSETS.md](ASSETS.md)).

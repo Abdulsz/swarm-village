@@ -34,6 +34,14 @@
     "multi-agent"
   ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Abdulsz/swarm-village.git"
+  },
+  "homepage": "https://github.com/Abdulsz/swarm-village#readme",
+  "bugs": {
+    "url": "https://github.com/Abdulsz/swarm-village/issues"
+  },
   "dependencies": {
     "ws": "^8.23.2",
     "pixi.js": "^8.23.0"
