@@ -19,6 +19,14 @@ Start a new Claude Code session and give it work that uses subagents. The heroes
 
 To try it without Claude Code, run `npx swarm-village simulate 12 --loop` in a second terminal while the village is running.
 
+## Exploring the island
+
+- Choose **Coast** (the waves) to follow the lake over the waterfall and watch the dolphins jump. **Village** (the castle) returns to the fountain. Drag to pan, use the wheel or **+** and **−** to zoom, or use the four corners to fit the island.
+- Select **Day** or **Night** at the bottom left. At night, windows and street lamps light up and fireflies appear in clear weather.
+- Open the weather menu beside the moon to choose **Auto**, **Clear** or **Rain**. Auto starts clear, waits a random 1–3 minutes, then rains for 20–40 seconds and repeats. The menu shows the time until the next change.
+
+Light and weather preferences stay in this browser. The moving water, dolphin jumps and rain run locally without an API key. The system's reduced motion preference disables the jumps and holds the water and rain effects still.
+
 ## Commands
 
 | Command | What it does |
@@ -41,7 +49,7 @@ Claude Code [hooks](https://code.claude.com/docs/en/hooks) of type `http` send e
 
 - The server listens on `127.0.0.1` only.
 - It rejects requests from other websites by checking `Origin`, `Sec-Fetch-Site` and `Host`. A page you visit cannot read your agents' prompts or whisper into them, and DNS rebinding is blocked.
-- Agent data is kept in memory only. The only file written is your hero choices, in `~/.swarm-village/prefs.json`. Set `SWARM_VILLAGE_HOME` to use another folder.
+- Agent data is kept in memory only. The server stores hero choices in `~/.swarm-village/prefs.json`. Set `SWARM_VILLAGE_HOME` to use another folder. The browser saves only the light and weather modes in local storage.
 - No telemetry.
 - Whispers inject text into your agents' context, so treat the village like any other tool that can steer your agents.
 

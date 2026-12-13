@@ -26,6 +26,20 @@ const list = (items) => items.map((s, i) => `${i + 1}) ${s}`).join(' ');
 
 export const SHEETS = [
   {
+    id: 'dolphins', group: 'animals', grid: [1, 3], aspect: '9:16',
+    customStyle: 'Polished fantasy strategy game creature sprites, hand-painted 3D rendering, warm upper left light and cool rim light. ' +
+      'Plain flat solid light grey background, no shadows on background, no text, no labels, no watermark.',
+    names: ['dolphin_rise', 'dolphin', 'dolphin_dive'],
+    prompt: 'Vertical animation sheet. Divide the canvas into THREE equal height rows with no drawn dividers. ' +
+      'Center exactly ONE full-body bottlenose dolphin in each row, at the same scale, with clear margin all around each. ' +
+      'All three are the SAME individual seen in side profile, facing RIGHT, slightly from above. ' +
+      'Friendly but anatomically convincing, graceful long body, blue indigo back, sky blue sides, creamy white belly, ' +
+      'a short smiling beak, small glossy dark eye, one swept dorsal fin, paired pectoral fins, horizontal forked tail flukes. ' +
+      'Keep the main body horizontal in all three poses. Top third: streamline, tail nearly straight, fins swept back. ' +
+      'Middle third: leaping, gracefully arched convex back, tail curves down, fins out. ' +
+      'Bottom third: diving, beak bends down slightly, tail flicked up. No water, droplets, glow, speed lines or props.',
+  },
+  {
     id: 'citadel', group: 'buildings', grid: [1, 1], aspect: '1:1', style: 'world', names: ['citadel'],
     prompt: 'A single grand ancient citadel that serves as the town hall of a fantasy city: massive weathered honey-colored sandstone walls with carved reliefs, ' +
       'a tall central keep crowned by a blue-tiled dome with a golden spire, two round flanking towers with conical blue tile roofs, gilded trims, ' +
@@ -175,7 +189,7 @@ export const SHEETS = [
 ];
 
 export function buildPrompt(sheet) {
-  const style = sheet.style === 'char' ? CHAR_STYLE : sheet.style === 'icon' ? ICON_STYLE : STYLE;
+  const style = sheet.customStyle || (sheet.style === 'char' ? CHAR_STYLE : sheet.style === 'icon' ? ICON_STYLE : STYLE);
   const refNote = sheet.ref?.length
     ? 'Match the exact art style, rendering quality, lighting direction, color palette and camera angle of the reference image(s); do not copy their objects. '
     : '';

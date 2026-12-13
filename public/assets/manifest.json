@@ -25,6 +25,21 @@
    "w": 480,
    "h": 512
   },
+  "dolphin": {
+   "src": "animals/dolphin.webp",
+   "w": 512,
+   "h": 350
+  },
+  "dolphin_dive": {
+   "src": "animals/dolphin_dive.webp",
+   "w": 512,
+   "h": 318
+  },
+  "dolphin_rise": {
+   "src": "animals/dolphin_rise.webp",
+   "w": 512,
+   "h": 186
+  },
   "fox": {
    "src": "animals/fox.webp",
    "w": 469,
@@ -406,6 +421,13 @@
    "src": "terrain/mountain_wide.webp",
    "w": 900,
    "h": 786
+  }
+ },
+ "textures": {
+  "cliff": {
+   "src": "textures/cliff.webp",
+   "w": 1024,
+   "h": 1024
   }
  }
 }

@@ -102,7 +102,43 @@
   <div id="chronicle" aria-live="polite"></div>
   <div id="toasts" aria-live="polite"></div>
 
-  <div id="zoom" class="glass">
+  <div id="climate" class="glass" role="group" aria-label="Village atmosphere">
+    <fieldset class="lighting">
+      <legend class="sr-only">Time of day</legend>
+      <label><input type="radio" name="light" value="day" checked />
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <span>Day</span>
+      </label>
+      <label><input type="radio" name="light" value="night" />
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/><path d="M17 3v5m-2.5-2.5h5"/></svg>
+        <span>Night</span>
+      </label>
+    </fieldset>
+    <details id="weather">
+      <summary>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 16a4 4 0 1 1 .7-7.9A6 6 0 0 1 18 9a3.5 3.5 0 1 1 0 7Z"/><path class="rain-icon" d="m8 19-1 2m6-2-1 2m6-2-1 2"/></svg>
+        <span class="sr-only">Weather</span><span id="weather-status">Clear · Auto</span>
+        <svg aria-hidden="true" class="chevron" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+      </summary>
+      <fieldset class="weather-options glass">
+        <legend class="sr-only">Rainfall</legend>
+        <label><input type="radio" name="weather" value="auto" checked />Auto</label>
+        <label><input type="radio" name="weather" value="clear" />Clear</label>
+        <label><input type="radio" name="weather" value="rain" />Rain</label>
+        <span id="weather-schedule"></span>
+      </fieldset>
+    </details>
+  </div>
+
+  <div id="zoom" class="glass" role="group" aria-label="Map controls">
+    <button class="icon-btn viewpoint" id="z-town" title="Center on the village" aria-label="View village">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21V8h4v4h3V5h4v7h3V8h4v13ZM8 5l4-3 4 3M10 21v-3a2 2 0 1 1 4 0v3"/></svg>
+      <span>Village</span>
+    </button>
+    <button class="icon-btn viewpoint" id="z-coast" title="Watch the dolphins and waterfall" aria-label="View coast">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7q2.5-3 5 0t5 0 5 0 5 0M2 12q2.5-3 5 0t5 0 5 0 5 0M2 17q2.5-3 5 0t5 0 5 0 5 0"/></svg>
+      <span>Coast</span>
+    </button>
     <button class="icon-btn" id="z-in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button>
     <button class="icon-btn" id="z-out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg></button>
     <button class="icon-btn" id="z-fit" aria-label="Show whole village"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>

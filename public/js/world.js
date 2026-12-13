@@ -1,9 +1,10 @@
 // The city: layout, painted ground, buildings, nature, mountains, cliffs, sea and pathfinding.
-import { Container, Graphics, Sprite, TilingSprite, Matrix, BlurFilter } from '/vendor/pixi.mjs';
+import { Graphics, Sprite, TilingSprite, Matrix, BlurFilter } from '/vendor/pixi.mjs';
 import { TW, TH, R, iso } from './config.js';
 import * as T from './textures.js';
 
 const S = 2 * R + 1;
+export const CLIFF_HEIGHT = 110;
 export const idx = (x, y) => (x + R) + (y + R) * S;
 export const inside = (x, y) => Math.abs(x) <= R && Math.abs(y) <= R;
 const m = (x, y) => Math.max(Math.abs(x), Math.abs(y));
@@ -49,6 +50,8 @@ export class World {
     // lake (bottom corner)
     this.lake = { cx: 21.2, cy: 21.2, r: 3.4 };
     for (let y = 17; y <= R; y++) for (let x = 17; x <= R; x++) if (Math.hypot(x - this.lake.cx, y - this.lake.cy) < this.lake.r && K[idx(x, y)] !== 'road') K[idx(x, y)] = 'water';
+    // Reserve the spillway from the lake to the south-east cliff.
+    for (let y = 21; y <= 23; y++) for (let x = 23; x <= R; x++) K[idx(x, y)] = 'water';
     // fields + pasture (right corner)
     this.fields = [[19, -23, 24, -20], [8, -23, 14, -20], [19, -15, 24, -13], [-8, -23, -3, -20]];
     for (const [x0, y0, x1, y1] of this.fields) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) K[idx(x, y)] = 'field';
@@ -86,7 +89,7 @@ export class World {
       for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (pred(this.kind[idx(x, y)], x, y)) mk.rect(x - 0.5 - grow, y - 0.5 - grow, 1 + grow * 2, 1 + grow * 2);
       mk.fill(0xffffff); g.addChild(mk); return mk;
     };
-    this.tx = { grass: T.grassTexture(), blotch: T.blotchTexture(), cobble: T.cobbleTexture(), flag: T.flagstoneTexture(), dirt: T.dirtTexture(), field: T.fieldTexture(), water: T.waterTexture(), rock: T.rockTexture() };
+    this.tx = { grass: T.grassTexture(), blotch: T.blotchTexture(), cobble: T.cobbleTexture(), flag: T.flagstoneTexture(), dirt: T.dirtTexture(), field: T.fieldTexture(), rock: T.rockTexture() };
 
     tiled(this.tx.grass, 1);
     tiled(this.tx.blotch, 3.2, 0.6);
@@ -118,13 +121,6 @@ export class World {
     shade.fill({ color: 0x2c4a1c, alpha: 0.16 }); shade.filters = [new BlurFilter({ strength: 4, quality: 2 })];
     g.addChildAt(shade, 2);
 
-    // lake
-    const lk = this.lake;
-    const shore = new Graphics(); shore.circle(lk.cx, lk.cy, lk.r + 0.55).fill(0xdcc28f); g.addChild(shore);
-    this.water = tiled(this.tx.water, 1);
-    const wm = new Graphics(); wm.circle(lk.cx, lk.cy, lk.r).fill(0xffffff); g.addChild(wm); this.water.mask = wm;
-    const rim = new Graphics(); rim.circle(lk.cx, lk.cy, lk.r).stroke({ width: 0.12, color: 0xffffff, alpha: 0.5 }); g.addChild(rim); this.lakeRim = rim;
-
     // lot borders (stone kerb)
     const lotB = new Graphics();
     for (const l of this.lots) lotB.roundRect(l.cx - 1.55, l.cy - 1.55, 3.1, 3.1, 0.25);
@@ -140,36 +136,44 @@ export class World {
   buildEdges() {
     const sc = this.L.cliffs;
     const Lc = iso(-R - 0.5, R + 0.5), B = iso(R + 0.5, R + 0.5), Rc = iso(R + 0.5, -R - 0.5), Tc = iso(-R - 0.5, -R - 0.5);
-    const H = 110;
+    const H = CLIFF_HEIGHT;
     // cliff faces
     const faceL = new Graphics().poly([Lc.x, Lc.y, B.x, B.y, B.x, B.y + H, Lc.x, Lc.y + H]).fill(0xffffff);
     const faceR = new Graphics().poly([B.x, B.y, Rc.x, Rc.y, Rc.x, Rc.y + H, B.x, B.y + H]).fill(0xffffff);
-    const mk = (mask, tint) => {
-      const t = new TilingSprite({ texture: this.tx.rock, width: 5000, height: 2400 });
-      t.position.set(-2500, -400); t.tint = tint; t.mask = mask; sc.addChild(mask, t); return t;
+    const mk = (mask, tint, side) => {
+      const t = new TilingSprite({ texture: this.art.textures.cliff, width: Rc.x, height: H });
+      t.setFromMatrix(new Matrix(side, -.5, 0, 1, 0, B.y));
+      t.tileScale.set(.52, .61);
+      t.tilePosition.set(27, 52);
+      t.tint = tint; t.mask = mask; sc.addChild(mask, t);
     };
-    mk(faceL, 0xffffff); mk(faceR, 0xb8a898);
+    mk(faceL, 0xcbd1dc, -1); mk(faceR, 0x909bbc, 1);
     const ao = new Graphics();
     ao.poly([Lc.x, Lc.y, B.x, B.y, B.x, B.y + 26, Lc.x, Lc.y + 26]).fill({ color: 0x000000, alpha: 0.25 });
     ao.poly([B.x, B.y, Rc.x, Rc.y, Rc.x, Rc.y + 26, B.x, B.y + 26]).fill({ color: 0x000000, alpha: 0.35 });
     sc.addChild(ao);
-    // grass lip
-    const lip = new Graphics();
-    const lipLine = (a, b) => { const n = 60; for (let i = 0; i <= n; i++) { const t = i / n, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t; lip.circle(x, y + 4, 7 + Math.sin(i * 1.7) * 3).fill(0x5ea83a); } };
-    lipLine(Lc, B); lipLine(B, Rc);
+    // Broken turf and trailing ivy soften the line where the grass meets the rock.
+    const lip = new Graphics(), rnd = rng(117);
+    for (const side of [-1, 1]) {
+      for (let x = 0; x < Rc.x; x += 6) {
+        const y = B.y - x / 2;
+        const size = 5 + rnd() * 5;
+        lip.circle(side * x, y + 4, size).fill(0x38562b);
+        lip.circle(side * x, y, size).fill(rnd() < 0.5 ? 0x69ae42 : 0x619f37);
+        if (rnd() < 0.09) {
+          const length = 6 + rnd() * 36;
+          for (let d = 5; d < length; d += 4) {
+            lip.circle(side * x + Math.sin(d) * 3, y + d, 5 - d / 13).fill(rnd() < 0.5 ? 0x518131 : 0x6fa93d);
+          }
+        }
+      }
+    }
     this.L.groundTop.addChild(lip);
-    // foam
-    this.foam = new Graphics(); sc.addChild(this.foam);
-    this.foamPts = { Lc, B, Rc, H };
     // back edges: low rock lip so gaps between mountains read as land's end
     const back = new Graphics();
     back.poly([Tc.x, Tc.y, Rc.x, Rc.y, Rc.x, Rc.y + 30, Tc.x, Tc.y + 30]).fill(0x6b5038);
     back.poly([Lc.x, Lc.y, Tc.x, Tc.y, Tc.x, Tc.y + 30, Lc.x, Lc.y + 30]).fill(0x7d5e42);
     sc.addChildAt(back, 0);
-    // the sea
-    const sea = new TilingSprite({ texture: this.tx.water, width: 12000, height: 8000 });
-    sea.position.set(-6000, -3500); sea.alpha = 0.55; sea.tileScale.set(2.2);
-    this.L.sea.addChild(sea); this.sea = sea;
   }
 
   // ---------------------------------------------------------------- sprites
@@ -288,10 +292,10 @@ export class World {
     }
     put('crystals', 3, -23); put('crystals', -3, -22); put('rocks', 2, -22); put('crystals', -22, -8); put('boulder', -22, 8);
     // garden ring around the plaza
-    for (const [x, y] of [[7, 7], [-7, -7], [7, -7], [-7, 7]]) put('cherry', x, y, 0.1);
+    for (const [x, y] of [[7, 3], [-7, -7], [7, -7], [-7, 7]]) put('cherry', x, y, 0.1);
     for (let t = -8; t <= 8; t += 2) for (const [x, y] of [[t, 7], [7, t], [t, -7], [-7, t]]) if (Math.abs(t) > 2 && Math.abs(t) < 7 && rnd() < 0.8) put(pick(['bush_flower', 'bush', 'flowers']), x, y, 0.25);
     // lake shore
-    put('willow', 18, 23, 0.2); put('cherry', 24, 18, 0.2); put('willow', 24, 24, 0.2); put('flowers', 18, 18); put('rocks', 23, 17);
+    put('willow', 18, 23, 0.2); put('cherry', 24, 18, 0.2); put('willow', 23, 25, 0.2); put('flowers', 18, 18); put('rocks', 23, 17);
     // farm dressing
     for (const [x0, y0, x1, y1] of this.fields) for (let k = 0; k < 2; k++) {
       const x = Math.round(x0 + rnd() * (x1 - x0)), y = Math.round(y0 + rnd() * (y1 - y0));
@@ -409,20 +413,5 @@ export class World {
       if (!this.block[i] && ['road', 'plaza'].includes(this.kind[i])) return [x, y];
     }
     return [0, 6];
-  }
-
-  tick(t) {
-    if (this.water) { this.water.tilePosition.x = t * 6; this.water.tilePosition.y = t * 3; }
-    if (this.sea) { this.sea.tilePosition.x = t * 9; this.sea.tilePosition.y = t * 4; }
-    if (this.lakeRim) this.lakeRim.alpha = 0.35 + Math.sin(t * 2) * 0.2;
-    if (this.foam) {
-      const { Lc, B, Rc, H } = this.foamPts, f = this.foam; f.clear();
-      for (const k of [0, 1]) {
-        const off = H + 6 + k * 10 + Math.sin(t * 1.4 + k) * 4;
-        const line = (a, b) => { const n = 40; f.moveTo(a.x, a.y + off); for (let i = 1; i <= n; i++) { const u = i / n; f.lineTo(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u + off + Math.sin(u * 30 + t * 2 + k * 2) * 2.5); } };
-        line(Lc, B); line(B, Rc);
-        f.stroke({ width: 4 - k * 1.5, color: 0xffffff, alpha: 0.55 - k * 0.25 });
-      }
-    }
   }
 }
