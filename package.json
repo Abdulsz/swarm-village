@@ -1,0 +1,45 @@
+{
+  "name": "swarm-village",
+  "version": "0.1.0",
+  "description": "Watch your Claude Code subagents work as a living isometric fantasy village — see what each agent is doing and whisper extra context to it.",
+  "type": "module",
+  "bin": {
+    "swarm-village": "bin/swarm-village.mjs"
+  },
+  "files": [
+    "bin/",
+    "server/",
+    "public/",
+    "tools/simulate.mjs",
+    "README.md",
+    "LICENSE",
+    "ASSETS.md"
+  ],
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "start": "node bin/swarm-village.mjs start",
+    "sim": "node bin/swarm-village.mjs simulate",
+    "art": "node tools/art.mjs"
+  },
+  "keywords": [
+    "claude-code",
+    "claude",
+    "agents",
+    "subagents",
+    "hooks",
+    "visualization",
+    "dashboard",
+    "multi-agent"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.23.2",
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "@fal-ai/client": "^1.11.0",
+    "sharp": "^0.35.6"
+  }
+}

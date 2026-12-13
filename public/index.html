@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'" />
+  <title>Swarm Village</title>
+  <link rel="icon" href="/assets/icons/trophy.webp" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Nunito+Sans:opsz,wght@6..12,500;6..12,600;6..12,700;6..12,800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="stage" aria-label="Village map"></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <div id="loading"><div class="load-card"><img src="/assets/buildings/citadel.webp" alt="" /><div class="load-title">Swarm Village</div><div class="load-bar"><i></i></div><div class="load-sub" id="load-sub">Raising the citadel…</div></div></div>
+
+  <header class="hud-top">
+    <div class="brand glass">
+      <div class="crest"><img src="/assets/buildings/citadel.webp" alt="" /></div>
+      <div class="brand-text">
+        <div class="title">Swarm Village</div>
+        <div class="subtitle"><span class="conn" id="conn"><i></i><span id="conn-text">Connecting</span></span><span class="sep">·</span><span id="session-name">Awaiting the orchestrator</span></div>
+      </div>
+      <select id="session-select" class="hidden" aria-label="Switch village"></select>
+    </div>
+    <div class="stats">
+      <div class="stat glass" role="group" title="Agents currently working" aria-label="Agents currently working"><img src="/assets/icons/summon.webp" alt="" /><div><b id="stat-active">0</b><span>At work</span></div></div>
+      <div class="stat glass" role="group" title="Agents that finished" aria-label="Agents that finished"><img src="/assets/icons/trophy.webp" alt="" /><div><b id="stat-done">0</b><span>Quests done</span></div></div>
+      <div class="stat glass" role="group" title="Tool calls in the last minute" aria-label="Tool calls in the last minute"><img src="/assets/icons/tinker.webp" alt="" /><div><b id="stat-rate">0</b><span>Actions / min</span></div></div>
+    </div>
+  </header>
+
+  <aside id="roster" class="glass" aria-label="Guild roster">
+    <header>
+      <h2>Guild Roster</h2>
+      <span class="count" id="roster-count">0</span>
+      <button class="icon-btn" id="roster-toggle" aria-label="Collapse roster" aria-expanded="true">
+        <svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6" /></svg>
+      </button>
+    </header>
+    <ul id="roster-list"></ul>
+    <div id="roster-empty">
+      <img src="/assets/icons/scroll.webp" alt="" />
+      <p>No agents yet.</p>
+      <span>When Claude spins up subagents, they march out of the citadel and raise a guild hall.</span>
+    </div>
+    <footer><button class="text-btn" id="btn-clear">Clear finished quests</button></footer>
+  </aside>
+
+  <aside id="panel" class="glass hidden" aria-label="Agent details">
+    <button class="icon-btn close" id="panel-close" aria-label="Close details"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    <div class="hero-banner" id="p-banner">
+      <div class="hero-glow"></div>
+      <img id="p-hero" alt="" />
+      <div class="hero-meta">
+        <div class="eyebrow" id="p-eyebrow"></div>
+        <h2 id="p-name"></h2>
+        <div class="pills"><span class="pill" id="p-status"></span><span class="pill ghost" id="p-time"></span><span class="pill ghost" id="p-actions"></span></div>
+      </div>
+    </div>
+    <div class="panel-body">
+      <section>
+        <h3>Quest</h3>
+        <p id="p-desc" class="quest"></p>
+        <details id="p-prompt-wrap"><summary>Full orders</summary><pre id="p-prompt"></pre></details>
+      </section>
+      <section id="p-now-wrap">
+        <h3>Right now</h3>
+        <div id="p-now" class="now"></div>
+      </section>
+      <section id="p-whisper-wrap">
+        <h3>Whisper</h3>
+        <p class="hint">Your note reaches this agent's mind the next time it acts.</p>
+        <div class="composer">
+          <label class="sr-only" for="p-whisper">Message to this agent</label>
+          <textarea id="p-whisper" rows="2" placeholder="Send a brief note…" aria-describedby="whisper-shortcut"></textarea>
+          <button class="btn gold" id="p-whisper-send"><img src="/assets/icons/messenger.webp" alt="" />Send</button>
+        </div>
+        <p class="shortcut" id="whisper-shortcut">Ctrl+Enter to send</p>
+        <p class="whisper-error hidden" id="p-whisper-error" role="alert"></p>
+        <ul id="p-whispers" class="whispers"></ul>
+      </section>
+      <section id="p-result-wrap" class="hidden">
+        <h3>Spoils</h3>
+        <pre id="p-result" class="result"></pre>
+      </section>
+      <section id="p-log-wrap">
+        <h3>Chronicle</h3>
+        <ul id="p-log" class="log"></ul>
+      </section>
+      <section id="p-heroes-wrap">
+        <h3>Choose hero</h3>
+        <div id="p-heroes" class="heroes"></div>
+        <label class="check"><input type="checkbox" id="p-hero-type" /> <span>Use for every <b id="p-hero-typename"></b> agent</span></label>
+      </section>
+    </div>
+  </aside>
+
+  <div id="chronicle" aria-live="polite"></div>
+  <div id="toasts" aria-live="polite"></div>
+
+  <div id="zoom" class="glass">
+    <button class="icon-btn" id="z-in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button>
+    <button class="icon-btn" id="z-out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg></button>
+    <button class="icon-btn" id="z-fit" aria-label="Show whole village"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
+  </div>
+
+  <div id="tooltip" class="glass hidden" role="tooltip"></div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

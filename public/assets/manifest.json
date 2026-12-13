@@ -1,0 +1,411 @@
+{
+ "animals": {
+  "cat": {
+   "src": "animals/cat.webp",
+   "w": 456,
+   "h": 512
+  },
+  "chicken": {
+   "src": "animals/chicken.webp",
+   "w": 364,
+   "h": 512
+  },
+  "cow": {
+   "src": "animals/cow.webp",
+   "w": 502,
+   "h": 512
+  },
+  "deer": {
+   "src": "animals/deer.webp",
+   "w": 282,
+   "h": 512
+  },
+  "dog": {
+   "src": "animals/dog.webp",
+   "w": 480,
+   "h": 512
+  },
+  "fox": {
+   "src": "animals/fox.webp",
+   "w": 469,
+   "h": 512
+  },
+  "horse": {
+   "src": "animals/horse.webp",
+   "w": 415,
+   "h": 512
+  },
+  "pig": {
+   "src": "animals/pig.webp",
+   "w": 495,
+   "h": 493
+  },
+  "sheep": {
+   "src": "animals/sheep.webp",
+   "w": 484,
+   "h": 512
+  }
+ },
+ "buildings": {
+  "citadel": {
+   "src": "buildings/citadel.webp",
+   "w": 739,
+   "h": 900
+  },
+  "cottage": {
+   "src": "buildings/cottage.webp",
+   "w": 824,
+   "h": 855
+  },
+  "fountain": {
+   "src": "buildings/fountain.webp",
+   "w": 740,
+   "h": 829
+  },
+  "library": {
+   "src": "buildings/library.webp",
+   "w": 673,
+   "h": 899
+  },
+  "ruins": {
+   "src": "buildings/ruins.webp",
+   "w": 853,
+   "h": 900
+  },
+  "stall_blue": {
+   "src": "buildings/stall_blue.webp",
+   "w": 804,
+   "h": 792
+  },
+  "stall_red": {
+   "src": "buildings/stall_red.webp",
+   "w": 862,
+   "h": 798
+  },
+  "tavern": {
+   "src": "buildings/tavern.webp",
+   "w": 794,
+   "h": 855
+  },
+  "temple": {
+   "src": "buildings/temple.webp",
+   "w": 838,
+   "h": 867
+  },
+  "townhouse": {
+   "src": "buildings/townhouse.webp",
+   "w": 650,
+   "h": 886
+  },
+  "watchtower": {
+   "src": "buildings/watchtower.webp",
+   "w": 351,
+   "h": 900
+  },
+  "well": {
+   "src": "buildings/well.webp",
+   "w": 524,
+   "h": 738
+  },
+  "windmill": {
+   "src": "buildings/windmill.webp",
+   "w": 625,
+   "h": 900
+  }
+ },
+ "guilds": {
+  "apothecary": {
+   "src": "guilds/apothecary.webp",
+   "w": 862,
+   "h": 845
+  },
+  "barracks": {
+   "src": "guilds/barracks.webp",
+   "w": 729,
+   "h": 900
+  },
+  "forge": {
+   "src": "guilds/forge.webp",
+   "w": 882,
+   "h": 843
+  },
+  "lodge": {
+   "src": "guilds/lodge.webp",
+   "w": 828,
+   "h": 806
+  },
+  "magetower": {
+   "src": "guilds/magetower.webp",
+   "w": 460,
+   "h": 900
+  },
+  "outpost": {
+   "src": "guilds/outpost.webp",
+   "w": 862,
+   "h": 900
+  },
+  "stage": {
+   "src": "guilds/stage.webp",
+   "w": 746,
+   "h": 837
+  },
+  "workshop": {
+   "src": "guilds/workshop.webp",
+   "w": 828,
+   "h": 828
+  }
+ },
+ "heroes": {
+  "alchemist": {
+   "src": "heroes/alchemist.webp",
+   "w": 325,
+   "h": 512
+  },
+  "astronomer": {
+   "src": "heroes/astronomer.webp",
+   "w": 399,
+   "h": 512
+  },
+  "bard": {
+   "src": "heroes/bard.webp",
+   "w": 338,
+   "h": 512
+  },
+  "captain": {
+   "src": "heroes/captain.webp",
+   "w": 326,
+   "h": 512
+  },
+  "cartographer": {
+   "src": "heroes/cartographer.webp",
+   "w": 394,
+   "h": 512
+  },
+  "cleric": {
+   "src": "heroes/cleric.webp",
+   "w": 397,
+   "h": 512
+  },
+  "druid": {
+   "src": "heroes/druid.webp",
+   "w": 358,
+   "h": 512
+  },
+  "engineer": {
+   "src": "heroes/engineer.webp",
+   "w": 455,
+   "h": 512
+  },
+  "monk": {
+   "src": "heroes/monk.webp",
+   "w": 312,
+   "h": 512
+  },
+  "paladin": {
+   "src": "heroes/paladin.webp",
+   "w": 344,
+   "h": 512
+  },
+  "ranger": {
+   "src": "heroes/ranger.webp",
+   "w": 409,
+   "h": 512
+  },
+  "rogue": {
+   "src": "heroes/rogue.webp",
+   "w": 410,
+   "h": 512
+  },
+  "scout": {
+   "src": "heroes/scout.webp",
+   "w": 364,
+   "h": 512
+  },
+  "smith": {
+   "src": "heroes/smith.webp",
+   "w": 431,
+   "h": 512
+  },
+  "sorceress": {
+   "src": "heroes/sorceress.webp",
+   "w": 404,
+   "h": 512
+  },
+  "valkyrie": {
+   "src": "heroes/valkyrie.webp",
+   "w": 351,
+   "h": 512
+  },
+  "viking": {
+   "src": "heroes/viking.webp",
+   "w": 420,
+   "h": 512
+  },
+  "wizard": {
+   "src": "heroes/wizard.webp",
+   "w": 370,
+   "h": 512
+  }
+ },
+ "icons": {
+  "brew": {
+   "src": "icons/brew.webp",
+   "w": 155,
+   "h": 192
+  },
+  "forge": {
+   "src": "icons/forge.webp",
+   "w": 174,
+   "h": 192
+  },
+  "messenger": {
+   "src": "icons/messenger.webp",
+   "w": 192,
+   "h": 177
+  },
+  "scout": {
+   "src": "icons/scout.webp",
+   "w": 192,
+   "h": 183
+  },
+  "scroll": {
+   "src": "icons/scroll.webp",
+   "w": 189,
+   "h": 192
+  },
+  "summon": {
+   "src": "icons/summon.webp",
+   "w": 192,
+   "h": 143
+  },
+  "tinker": {
+   "src": "icons/tinker.webp",
+   "w": 184,
+   "h": 192
+  },
+  "trade": {
+   "src": "icons/trade.webp",
+   "w": 192,
+   "h": 156
+  },
+  "trophy": {
+   "src": "icons/trophy.webp",
+   "w": 192,
+   "h": 186
+  }
+ },
+ "nature": {
+  "birch": {
+   "src": "nature/birch.webp",
+   "w": 309,
+   "h": 512
+  },
+  "boulder": {
+   "src": "nature/boulder.webp",
+   "w": 509,
+   "h": 468
+  },
+  "bush": {
+   "src": "nature/bush.webp",
+   "w": 428,
+   "h": 388
+  },
+  "bush_flower": {
+   "src": "nature/bush_flower.webp",
+   "w": 430,
+   "h": 393
+  },
+  "cherry": {
+   "src": "nature/cherry.webp",
+   "w": 507,
+   "h": 512
+  },
+  "crates": {
+   "src": "nature/crates.webp",
+   "w": 512,
+   "h": 441
+  },
+  "crystals": {
+   "src": "nature/crystals.webp",
+   "w": 408,
+   "h": 506
+  },
+  "flowers": {
+   "src": "nature/flowers.webp",
+   "w": 501,
+   "h": 399
+  },
+  "haystack": {
+   "src": "nature/haystack.webp",
+   "w": 505,
+   "h": 474
+  },
+  "log": {
+   "src": "nature/log.webp",
+   "w": 512,
+   "h": 425
+  },
+  "maple": {
+   "src": "nature/maple.webp",
+   "w": 493,
+   "h": 512
+  },
+  "mushrooms": {
+   "src": "nature/mushrooms.webp",
+   "w": 426,
+   "h": 380
+  },
+  "oak": {
+   "src": "nature/oak.webp",
+   "w": 508,
+   "h": 512
+  },
+  "pine": {
+   "src": "nature/pine.webp",
+   "w": 355,
+   "h": 512
+  },
+  "pine_small": {
+   "src": "nature/pine_small.webp",
+   "w": 331,
+   "h": 453
+  },
+  "rocks": {
+   "src": "nature/rocks.webp",
+   "w": 512,
+   "h": 431
+  },
+  "stump": {
+   "src": "nature/stump.webp",
+   "w": 465,
+   "h": 512
+  },
+  "willow": {
+   "src": "nature/willow.webp",
+   "w": 442,
+   "h": 512
+  }
+ },
+ "terrain": {
+  "cave": {
+   "src": "terrain/cave.webp",
+   "w": 877,
+   "h": 807
+  },
+  "hill": {
+   "src": "terrain/hill.webp",
+   "w": 773,
+   "h": 823
+  },
+  "mountain_big": {
+   "src": "terrain/mountain_big.webp",
+   "w": 900,
+   "h": 875
+  },
+  "mountain_wide": {
+   "src": "terrain/mountain_wide.webp",
+   "w": 900,
+   "h": 786
+  }
+ }
+}

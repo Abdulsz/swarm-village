@@ -1,0 +1,64 @@
+# Swarm Village
+
+Watch your Claude Code agents work as a living isometric fantasy village.
+
+The main Claude Code session is the citadel at the centre. Each subagent it starts walks out as a hero, raises a guild hall on its own plot, and shows what it is doing as it works. Hover or click a hero to see its task, its full instructions, its live tool calls and its result. You can also **whisper** to a running agent: your note reaches that agent the next time it uses a tool.
+
+Everything runs locally. Nothing is sent anywhere except between Claude Code and the village on your own machine.
+
+## Quick start
+
+Needs Node.js 18.17 or newer and Claude Code.
+
+```sh
+npx swarm-village install-hooks   # add the hooks to ~/.claude/settings.json
+npx swarm-village start           # start the village and open it in your browser
+```
+
+Start a new Claude Code session and give it work that uses subagents. The heroes will appear.
+
+To try it without Claude Code, run `npx swarm-village simulate 12 --loop` in a second terminal while the village is running.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `install-hooks` | Adds the hooks to your user settings (`~/.claude/settings.json`). Use `--project` to write `./.claude/settings.json` instead, `--port N` to change the port and `--dry-run` to preview the change. Your settings file is backed up first, and an existing install is replaced, never duplicated. |
+| `uninstall-hooks` | Removes only the hook entries Swarm Village added and leaves everything else as it was. |
+| `start` | Starts the server on `127.0.0.1:4747` and opens the village. Add `--detach` to run it in the background, `--no-open` to skip the browser, or `--if-not-running` to do nothing if a village is already up. |
+| `stop` | Stops a background village. |
+| `status` | Shows whether the server is running and where hooks are installed. |
+| `simulate [N]` | Sends fake agent traffic. Add `--loop` to keep it going. |
+
+## How it works
+
+Claude Code [hooks](https://code.claude.com/docs/en/hooks) of type `http` send each session, tool and subagent event to the local server. The server keeps a live model of the swarm and streams it to the browser over a WebSocket, where PixiJS renders the village.
+
+- **When the village is off:** the hook connection is refused immediately and Claude Code carries on normally. Each hook also has a 2-second timeout.
+- **Whispers:** the server returns a whisper in the reply to the agent's next `PreToolUse` hook as `additionalContext`. The note is labelled as a message from you sent through the dashboard.
+
+## Security and privacy
+
+- The server listens on `127.0.0.1` only.
+- It rejects requests from other websites by checking `Origin`, `Sec-Fetch-Site` and `Host`. A page you visit cannot read your agents' prompts or whisper into them, and DNS rebinding is blocked.
+- Agent data is kept in memory only. The only file written is your hero choices, in `~/.swarm-village/prefs.json`. Set `SWARM_VILLAGE_HOME` to use another folder.
+- No telemetry.
+- Whispers inject text into your agents' context, so treat the village like any other tool that can steer your agents.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SWARM_VILLAGE_PORT` | `4747` | Server port (the same as `--port`) |
+| `SWARM_VILLAGE_HOME` | `~/.swarm-village` | Where prefs, logs and pid files go |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Where `install-hooks` finds your user settings |
+
+## Uninstall
+
+```sh
+npx swarm-village uninstall-hooks
+```
+
+## Licence
+
+The code is MIT. The artwork is AI-generated; see [ASSETS.md](ASSETS.md).
