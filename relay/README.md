@@ -2,6 +2,14 @@
 
 A Cloudflare Worker that sits between every Swarm Village client and Supabase. Clients never receive a Supabase key. The request and response shapes are in [CONTRACT.md](CONTRACT.md). The Worker is plain JavaScript in [src/index.js](src/index.js): no build step and no runtime dependencies. Wrangler is its only dev dependency.
 
+## Live deployment
+
+- Relay: https://swarm-village-relay.zakariatimalma.workers.dev (Worker `swarm-village-relay`)
+- Public site: https://swarm-village.vercel.app (Vercel project `swarm-village`)
+- Turnstile widget "Swarm Village harbor" (site key `0x4AAAAAAGvMILoN1rUPABZ-`) covers the site, `localhost` and `127.0.0.1`.
+- The relay holds the project's legacy anon key, which was never shipped to clients. The `default` publishable key (`sb_publishable_1R…`) was, so disable it (see below).
+- Local installs use this relay unless `SWARM_RELAY_URL` names another one, or `off`.
+
 ## Deploy
 
 From this folder:

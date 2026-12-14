@@ -12,9 +12,9 @@ workers_dev = true
 [vars]
 # Comma-separated, exact-match browser origins (scheme://host[:port]).
 # Requests without an Origin header (the local Node server) are always allowed.
-ALLOWED_ORIGINS = ""
+ALLOWED_ORIGINS = "https://swarm-village.vercel.app"
 # Comma-separated hostnames Turnstile siteverify may report (no scheme or port).
-TURNSTILE_HOSTNAMES = "localhost,127.0.0.1"
+TURNSTILE_HOSTNAMES = "swarm-village.vercel.app,localhost,127.0.0.1"
 # "1" lets auth work without TURNSTILE_SECRET. Development only.
 ALLOW_NO_CAPTCHA = "0"
 

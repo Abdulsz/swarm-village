@@ -49,7 +49,7 @@ Light and weather preferences stay in this browser. The moving water, dolphin ju
 
 ## Sail with other builders
 
-1. Set `SWARM_RELAY_URL` to the multiplayer relay's `https://` origin (see [relay/](relay/CONTRACT.md)), then restart the village. Players who use the same relay can find each other. Your page only talks to your own local server, which forwards multiplayer calls to the relay. No Supabase URL or key reaches your browser. Keep the local hook server bound to loopback.
+1. Nothing to set up: every install joins the shared harbor at https://swarm-village.vercel.app through its relay. To run your own harbor, set `SWARM_RELAY_URL` to your relay's `https://` origin (see [relay/](relay/CONTRACT.md)); set it to `off` to play solo. Players who use the same relay can find each other. Your page only talks to your own local server, which forwards multiplayer calls to the relay. No Supabase URL or key reaches your browser. Keep the local hook server bound to loopback.
 2. Choose **Harbor** (the sailboat) or click the boat by the docks. Create an account, confirm the email if prompted, then sign in and pick a name and hero. You can visit other players while keeping your island private.
 3. In **My island**, choose **Open my island to signed-in players** to appear on the chart. Optionally add a title, short description and HTTPS showcase link. Other players can see these details while you are hosting.
 4. To share progress, separately enable **Show live guild construction** for the selected session. Visitors see up to 16 guilds in three visual stages (starting, working and finished). Agent instructions, tool output, code, results, identities and filesystem paths stay local. Switching sessions clears the shared scene until you return or select a new session to share.
@@ -133,7 +133,7 @@ Claude Code [hooks](https://code.claude.com/docs/en/hooks) of type `http` send e
 | --- | --- | --- |
 | `SWARM_VILLAGE_PORT` | `4747` | Server port (the same as `--port`) |
 | `SWARM_VILLAGE_HOME` | `~/.swarm-village` | Where prefs, logs and pid files go |
-| `SWARM_RELAY_URL` | `DEFAULT_RELAY_URL` (unset) | Multiplayer relay origin, `https://` only (`http://127.0.0.1:<port>` is accepted for a relay on this machine). `SWARM_SUPABASE_URL` and `SWARM_SUPABASE_PUBLISHABLE_KEY` are no longer used; the server prints a notice if they are set |
+| `SWARM_RELAY_URL` | the shared relay (`off` disables multiplayer) | Multiplayer relay origin, `https://` only (`http://127.0.0.1:<port>` is accepted for a relay on this machine). `SWARM_SUPABASE_URL` and `SWARM_SUPABASE_PUBLISHABLE_KEY` are no longer used; the server prints a notice if they are set |
 | `SWARM_PUBLIC_URL` | unset | `https://` address of your public harbor, used for invite links |
 | `SWARM_CAPTCHA_SITE_KEY` | unset | Cloudflare Turnstile site key, if the relay requires CAPTCHA |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Where `install-hooks` finds your user settings |

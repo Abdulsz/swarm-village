@@ -148,7 +148,7 @@ test('the proxy refuses unknown endpoints, cross-site posts, large bodies and no
 });
 
 test('without a relay the proxy answers not_configured and the page stays solo', async (t) => {
-  const port = await startServer(t, {});
+  const port = await startServer(t, { SWARM_RELAY_URL: 'off' });
   const config = await request(port, 'GET', '/config.json');
   assert.deepEqual(config.json, { mode: 'local' });
   const r = await request(port, 'POST', '/relay/v1/auth/guest', { headers: page(port), body: '{}' });

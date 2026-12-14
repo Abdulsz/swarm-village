@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildWeb } from '../tools/build-web.mjs';
-import { webContentPolicy, captchaSiteKey, publicSiteUrl, contentPolicy, relayUrl, legacySupabaseNotice, DEFAULT_RELAY_URL }
+import { webContentPolicy, captchaSiteKey, publicSiteUrl, contentPolicy, relayUrl, legacySupabaseNotice, DEFAULT_RELAY_URL, DEFAULT_CAPTCHA_SITE_KEY, DEFAULT_PUBLIC_URL }
   from '../server/multiplayer-config.mjs';
 
 const relay = 'https://relay.example.com';
@@ -57,13 +57,17 @@ test('relay, captcha and public URLs are validated', () => {
   assert.equal(legacySupabaseNotice({}), null);
   assert.match(legacySupabaseNotice({ SWARM_SUPABASE_URL: 'https://x.supabase.co' }), /no longer used.*SWARM_RELAY_URL/);
 
-  assert.equal(captchaSiteKey({}), null);
+  // The shared harbor's site key applies only with the default relay.
+  assert.equal(captchaSiteKey({}), DEFAULT_CAPTCHA_SITE_KEY);
+  assert.equal(captchaSiteKey({ SWARM_RELAY_URL: relay }), null);
+  assert.equal(relayUrl({ SWARM_RELAY_URL: 'off' }), null);
   assert.equal(captchaSiteKey({ SWARM_CAPTCHA_SITE_KEY: captcha }), captcha);
   assert.equal(captchaSiteKey({ SWARM_CAPTCHA_SITE_KEY: '1x00000000000000000000AA' }), '1x00000000000000000000AA');
   for (const bad of ['0x123', 'sb_secret_' + 'x'.repeat(30), captcha + '"; script-src *', '9x' + 'a'.repeat(22)]) {
     assert.throws(() => captchaSiteKey({ SWARM_CAPTCHA_SITE_KEY: bad }));
   }
-  assert.equal(publicSiteUrl({}), null);
+  assert.equal(publicSiteUrl({}), DEFAULT_PUBLIC_URL);
+  assert.equal(publicSiteUrl({ SWARM_RELAY_URL: relay }), null);
   assert.equal(publicSiteUrl({ SWARM_PUBLIC_URL: 'https://harbor.example.com/some/path?x=1' }), 'https://harbor.example.com');
   for (const bad of ['http://harbor.example.com', 'https://user:pw@harbor.example.com', 'javascript:alert(1)', 'harbor.example.com']) {
     assert.throws(() => publicSiteUrl({ SWARM_PUBLIC_URL: bad }));
@@ -95,13 +99,13 @@ test('build writes a static site with only public settings and no Supabase clien
 test('build refuses missing or bad settings, old Supabase settings alone, and unsafe output folders', t => {
   const out = join(scratch(t), 'site');
   for (const bad of [
-    {},
-    { SWARM_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co', SWARM_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_' + 'x'.repeat(24) },
+    { SWARM_RELAY_URL: 'off' },
+    { SWARM_RELAY_URL: 'off', SWARM_SUPABASE_URL: 'https://abcdefghijklmnopqrst.supabase.co', SWARM_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_' + 'x'.repeat(24) },
     env({ SWARM_RELAY_URL: 'http://localhost:8787' }),
     env({ SWARM_RELAY_URL: relay + '/path' }),
     env({ SWARM_CAPTCHA_SITE_KEY: 'not-a-key' }),
   ]) assert.throws(() => buildWeb({ out, env: bad }));
-  assert.throws(() => buildWeb({ out, env: { SWARM_SUPABASE_URL: 'https://x.supabase.co' } }), /no longer used/);
+  assert.throws(() => buildWeb({ out, env: { SWARM_RELAY_URL: 'off', SWARM_SUPABASE_URL: 'https://x.supabase.co' } }), /no longer used/);
   assert.equal(existsSync(out), false);
   // With a relay set, old settings are only a notice and never shipped.
   const { notice } = buildWeb({ out, env: env({ SWARM_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_' + 'x'.repeat(24) }) });

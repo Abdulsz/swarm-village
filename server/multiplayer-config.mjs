@@ -4,7 +4,12 @@
 // only through this server's /relay proxy; the public site calls the relay origin.
 
 // Filled in once the relay is deployed; used when SWARM_RELAY_URL is unset.
-export const DEFAULT_RELAY_URL = null;
+// The shared harbor everyone joins unless SWARM_RELAY_URL points elsewhere (or is "off").
+// The site key and public URL are public by design; they apply only with the default relay.
+export const DEFAULT_RELAY_URL = 'https://swarm-village-relay.zakariatimalma.workers.dev';
+export const DEFAULT_CAPTCHA_SITE_KEY = '0x4AAAAAAGvMILoN1rUPABZ-';
+export const DEFAULT_PUBLIC_URL = 'https://swarm-village.vercel.app';
+const usesDefaultRelay = env => env.SWARM_RELAY_URL === undefined || env.SWARM_RELAY_URL === '';
 
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
@@ -14,6 +19,7 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 export function relayUrl(env = process.env, { allowLoopback = false } = {}) {
   const value = env.SWARM_RELAY_URL;
   if (value === undefined || value === '') return DEFAULT_RELAY_URL;
+  if (value === 'off') return null;
   let parsed; try { parsed = new URL(value); } catch { parsed = null; }
   const loopback = allowLoopback && parsed?.protocol === 'http:' && LOOPBACK.has(parsed.hostname);
   if (!parsed || (parsed.protocol !== 'https:' && !loopback) || parsed.username || parsed.password ||
@@ -49,7 +55,7 @@ export function contentPolicy(port, config) {
 // Cloudflare Turnstile site keys are public (they are embedded in every page that shows the widget).
 export function captchaSiteKey(env = process.env) {
   const key = env.SWARM_CAPTCHA_SITE_KEY;
-  if (key === undefined || key === '') return null;
+  if (key === undefined || key === '') return usesDefaultRelay(env) ? DEFAULT_CAPTCHA_SITE_KEY : null;
   if (!/^[0-3]x[A-Za-z0-9_-]{20,64}$/.test(key)) throw new Error('SWARM_CAPTCHA_SITE_KEY is not a Cloudflare Turnstile site key.');
   return key;
 }
@@ -58,7 +64,7 @@ export function captchaSiteKey(env = process.env) {
 // the static site uses absolute asset paths, so it must live at the root of its host.
 export function publicSiteUrl(env = process.env) {
   const value = env.SWARM_PUBLIC_URL;
-  if (value === undefined || value === '') return null;
+  if (value === undefined || value === '') return usesDefaultRelay(env) ? DEFAULT_PUBLIC_URL : null;
   let parsed; try { parsed = new URL(value); } catch { parsed = null; }
   if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password || /[\s\\]/.test(value)) {
     throw new Error('SWARM_PUBLIC_URL must be an https:// URL without credentials.');
