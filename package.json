@@ -1,6 +1,6 @@
 {
   "name": "swarm-village",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Watch your Claude Code subagents work as a living isometric fantasy village — see what each agent is doing and whisper extra context to it.",
   "type": "module",
   "bin": {
