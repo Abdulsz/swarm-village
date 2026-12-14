@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildWeb } from '../tools/build-web.mjs';
-import { webContentPolicy, captchaSiteKey, publicSiteUrl, contentPolicy, relayUrl, legacySupabaseNotice, DEFAULT_RELAY_URL, DEFAULT_CAPTCHA_SITE_KEY, DEFAULT_PUBLIC_URL }
+import { webContentPolicy, captchaSiteKey, contentPolicy, relayUrl, legacySupabaseNotice, DEFAULT_RELAY_URL, DEFAULT_CAPTCHA_SITE_KEY }
   from '../server/multiplayer-config.mjs';
 
 const relay = 'https://relay.example.com';
@@ -65,12 +65,6 @@ test('relay, captcha and public URLs are validated', () => {
   assert.equal(captchaSiteKey({ SWARM_CAPTCHA_SITE_KEY: '1x00000000000000000000AA' }), '1x00000000000000000000AA');
   for (const bad of ['0x123', 'sb_secret_' + 'x'.repeat(30), captcha + '"; script-src *', '9x' + 'a'.repeat(22)]) {
     assert.throws(() => captchaSiteKey({ SWARM_CAPTCHA_SITE_KEY: bad }));
-  }
-  assert.equal(publicSiteUrl({}), DEFAULT_PUBLIC_URL);
-  assert.equal(publicSiteUrl({ SWARM_RELAY_URL: relay }), null);
-  assert.equal(publicSiteUrl({ SWARM_PUBLIC_URL: 'https://harbor.example.com/some/path?x=1' }), 'https://harbor.example.com');
-  for (const bad of ['http://harbor.example.com', 'https://user:pw@harbor.example.com', 'javascript:alert(1)', 'harbor.example.com']) {
-    assert.throws(() => publicSiteUrl({ SWARM_PUBLIC_URL: bad }));
   }
 });
 

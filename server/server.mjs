@@ -3,7 +3,7 @@
 // - Keeps a live model of sessions + subagents
 // - Broadcasts changes to the browser over WebSocket (/ws)
 // - Delivers "whispers" (user-added context) to a subagent via the hook reply's additionalContext
-import { relayUrl, legacySupabaseNotice, contentPolicy, captchaSiteKey, publicSiteUrl } from './multiplayer-config.mjs';
+import { relayUrl, legacySupabaseNotice, contentPolicy, captchaSiteKey } from './multiplayer-config.mjs';
 import { vendorFile, PIXI_PATH } from './vendor.mjs';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -30,10 +30,9 @@ const legacy = legacySupabaseNotice();
 if (legacy) console.warn(legacy);
 const multiplayer = RELAY ? { relay: '/relay', relayId: crypto.createHash('sha256').update(RELAY).digest('hex').slice(0, 16) } : null;
 if (multiplayer) {
-  // Both are public values.
-  const captcha = captchaSiteKey(), site = publicSiteUrl();
+  // A public value.
+  const captcha = captchaSiteKey();
   if (captcha) multiplayer.captchaSiteKey = captcha;
-  if (site) multiplayer.publicUrl = site;
 }
 // What the page learns at boot. The public static site ships its own /config.json with mode 'web'.
 const CLIENT_CONFIG = { mode: 'local', ...multiplayer };

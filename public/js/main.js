@@ -270,7 +270,7 @@ function connect() {
 // ------------------------------------------------------------------ main loop
 fitTown(false);
 connect();
-if (runtime.web || harbor.invite) harbor.open();
+if (runtime.web) harbor.open();
 setTimeout(() => $('loading').classList.add('out'), 250);
 setTimeout(() => $('loading').remove(), 1100);
 

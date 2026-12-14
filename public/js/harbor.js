@@ -1,7 +1,6 @@
 import { HEROES } from './config.js';
 import { Multiplayer, COMMONS } from './multiplayer.js';
 import { construction } from './sharing.js';
-import { inviteFromHash, inviteLink } from './runtime.js';
 
 const $ = id => document.getElementById(id);
 const node = (tag, text) => {
@@ -43,7 +42,6 @@ export class Harbor {
   constructor(ctx, islands, clearTip, runtime) {
     this.ctx = ctx;
     this.runtime = runtime;
-    this.invite = inviteFromHash();
     $('harbor-web').hidden = !runtime.web;
     this.islands = islands;
     this.clearTip = clearTip;
@@ -112,18 +110,6 @@ export class Harbor {
     $('h-open').onchange = () => this.sharingOptions();
     // The public site has no agents: live construction is a local-only feature.
     $('h-live').onchange = () => { this.draftSession = !runtime.web && $('h-live').checked ? this.ctx.currentSession : null; };
-    $('h-invite').onclick = async () => {
-      const link = inviteLink(this.runtime.publicUrl, this.id);
-      if (!link) return;
-      try { await navigator.clipboard.writeText(link); this.info('Invite link copied. It works while your island is open.'); }
-      catch { this.info('Copy this invite link: ' + link); }
-    };
-    window.addEventListener('hashchange', () => {
-      const id = inviteFromHash();
-      if (!id) return;
-      this.invite = id;
-      if (this.profile) this.run(() => this.follow()); else this.open();
-    });
     $('h-profile').onsubmit = event => {
       event.preventDefault();
       this.run(() => this.save());
@@ -251,7 +237,6 @@ export class Harbor {
       this.page('login');
       const result = await this.client.resume();
       if (result) await this.join(result);
-      else if (this.invite) this.info('Join the chat to visit the island you were invited to.');
     });
   }
 
@@ -294,7 +279,6 @@ export class Harbor {
     $('h-presence').textContent = this.unavailable ? 'Go online' : 'Appear offline';
     $('h-out').hidden = !this.id;
     $('h-lock').hidden = !open;
-    $('h-invite').hidden = !open || !this.runtime.publicUrl;
     $('harbor-status').textContent = this.stale ? 'Reconnecting…' : this.profile
       ? this.profile.name + (this.guest ? ' · Guest' : open ? ' · Open to visitors' : ' · Private island') : 'Multiplayer';
     $('z-harbor').classList.toggle('hosting', !!open);
@@ -324,31 +308,15 @@ export class Harbor {
     if (!profile) return this.page('profile');
     this.page('explore');
     // A builder who chose to appear offline stays offline after a reload.
-    if (remembered() && !this.invite) {
+    if (remembered()) {
       this.unavailable = true;
       return this.page('offline-chat');
     }
-    if (this.invite) {
-      remember(false);
-      await this.client.visit(id);
-      await this.follow();
-    } else if (this.guest || this.runtime.web) {
+    if (this.guest || this.runtime.web) {
       // Visitors came to talk: drop them straight into the always-open lobby.
       await this.client.commons();
       this.page('chat');
     } else await this.client.visit(id);
-  }
-
-  // Sail to the island from an invite link (#visit=<id>), then drop the fragment.
-  async follow() {
-    const target = this.invite;
-    this.invite = null;
-    if (inviteFromHash()) history.replaceState(null, '', location.pathname + location.search);
-    if (!target || target === this.id) return;
-    const room = await this.client.visit(target);
-    if (room?.island.id !== target) return this.info('The island you were invited to is not open right now.');
-    this.close();
-    this.notice('Visiting ' + room.island.name + ' · Click a path to walk or a guild hall to see the project.');
   }
 
   // Cloudflare Turnstile, only when the project requires CAPTCHA. One token per attempt.
@@ -453,7 +421,6 @@ export class Harbor {
     if (!this.away) await this.client.visit(this.id);
     this.page('explore');
     this.info(open ? 'Your island is open to visitors.' : this.guest ? 'Traveler saved.' : 'Your island is private.');
-    if (this.invite) await this.follow();
   }
 
   async publish() {
