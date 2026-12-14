@@ -1,0 +1,17 @@
+{
+  "name": "swarm-village",
+  "version": "0.1.0",
+  "description": "Watch your Claude Code subagents work as a living village, and chat with other builders while they run.",
+  "author": {
+    "name": "Abdulsz"
+  },
+  "homepage": "https://github.com/Abdulsz/swarm-village#readme",
+  "repository": "https://github.com/Abdulsz/swarm-village",
+  "license": "MIT",
+  "keywords": [
+    "subagents",
+    "visualization",
+    "hooks",
+    "multi-agent"
+  ]
+}

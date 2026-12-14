@@ -115,7 +115,7 @@ button { font: inherit; color: inherit; }
 .icon-btn:hover { background: rgba(240, 200, 105, .12); border-color: var(--line); }
 .icon-btn:active { transform: scale(.94); }
 .icon-btn svg { width: 18px; height: 18px; fill: none; stroke: var(--gold-hi); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s var(--ease-out); }
-.text-btn { width: 100%; padding: 9px; border-radius: 10px; border: 1px dashed var(--line-soft); background: transparent; color: var(--ink-2); font-weight: 800; font-size: 12.5px; letter-spacing: .4px; cursor: pointer; transition: all .18s; }
+.text-btn { width: 100%; padding: 9px; border-radius: 10px; border: 1px dashed var(--line-soft); background: transparent; color: var(--ink-2); font-weight: 800; font-size: 12.5px; letter-spacing: .4px; cursor: pointer; transition: color .18s, border-color .18s, background-color .18s; }
 .text-btn:hover { color: var(--gold-hi); border-color: var(--line); background: rgba(240,200,105,.06); }
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 12px; cursor: pointer; font-family: var(--display); font-weight: 800; letter-spacing: .8px; font-size: 13.5px; text-transform: uppercase; transition: transform .12s, filter .18s, box-shadow .18s; }
 .btn img { width: 22px; height: 22px; object-fit: contain; margin: -4px 0; filter: drop-shadow(0 1px 1px rgba(0,0,0,.4)); }
@@ -211,7 +211,7 @@ textarea:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(240, 200,
 .toast .d { font-size: 12.5px; color: var(--ink-2); font-weight: 600; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- zoom ---------- */
-#zoom { position: fixed; right: 14px; bottom: 14px; z-index: 9; display: flex; flex-direction: column; gap: 4px; padding: 6px; }
+#zoom { position: fixed; right: 14px; bottom: 14px; z-index: 9; display: flex; align-items: center; gap: 4px; padding: 6px; }
 #panel:not(.hidden) ~ #zoom { right: 440px; }
 
 /* ---------- tooltip ---------- */
@@ -486,4 +486,107 @@ pre { border-radius: 5px; }
 @media (max-width: 820px) {
   #toasts .toast:nth-last-child(n+3) { display: none; }
   #panel:not(.hidden) ~ #toasts .toast:not(:last-child) { display: none; }
+}
+
+/* Time, weather and camera controls */
+#climate, #zoom {
+  --tap: 42px;
+  position: fixed;
+  bottom: max(var(--s4), env(safe-area-inset-bottom));
+  display: flex;
+  gap: var(--s1);
+  align-items: center;
+  padding: 5px;
+  font-size: var(--t-body);
+  font-weight: 700;
+  z-index: 9;
+}
+#climate { left: var(--s4); }
+#climate fieldset { margin: 0; display: flex; align-items: center; gap: var(--s1); }
+.lighting { padding: 0; border: 0; }
+#climate label, #weather summary, #zoom .viewpoint {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+  height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 var(--s3);
+  margin: 0;
+  cursor: pointer;
+  border-radius: 5px;
+  color: var(--ink);
+  transition: background-color .18s, color .18s;
+}
+#climate input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  margin: 0;
+  opacity: 0;
+}
+#climate label:has(:focus-visible) { outline: 2px solid var(--gold-hi); outline-offset: 1px; }
+#climate svg { width: 20px; height: 20px; fill: none; stroke: var(--gold-hi); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+#climate label:hover, #weather summary:hover, #weather[open] summary { background-color: rgba(240,200,105,.14); }
+#climate label:has(:checked) {
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold));
+  box-shadow: inset 0 -2px 0 var(--gold-lo);
+  color: #352206;
+}
+#climate label:has(:checked) svg { stroke: currentColor; }
+#weather { padding-left: var(--s1); border-left: 1px solid var(--line-soft); }
+#weather summary { font: inherit; list-style: none; padding: 0 var(--s2); }
+#weather summary::-webkit-details-marker, #weather summary::before { display: none; }
+#weather .chevron { width: 15px; transition: transform .24s var(--ease-out); }
+#weather[open] .chevron { transform: rotate(180deg); }
+#weather .rain-icon { visibility: hidden; }
+.raining #weather .rain-icon { visibility: visible; }
+.raining #weather summary svg:first-child { stroke: var(--blue); }
+#weather .weather-options {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + var(--s2));
+  padding: var(--s2);
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  width: max(100%, 236px);
+}
+#weather .weather-options label { flex: 1; padding: 0 var(--s2); }
+#weather-schedule { width: 100%; text-align: center; color: var(--ink-2); padding: var(--s1); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+#zoom .icon-btn { width: var(--tap); height: var(--tap); }
+#zoom .viewpoint { width: auto; }
+#zoom .viewpoint svg { width: 20px; height: 20px; stroke-width: 1.8; }
+#z-in { margin-left: var(--s1); }
+#chronicle, #panel:not(.hidden) ~ #chronicle { bottom: 86px; }
+
+@media (max-width: 1150px) {
+  #zoom .viewpoint { padding: 0; }
+  #zoom .viewpoint span { display: none; }
+}
+@media (min-width: 821px) and (max-width: 1010px) {
+  #panel:not(.hidden) ~ #zoom { flex-direction: column; }
+  #panel:not(.hidden) ~ #zoom #z-in { margin-left: 0; }
+}
+@media (max-width: 820px) {
+  #climate, #zoom { --tap: 44px; bottom: max(var(--s2), env(safe-area-inset-bottom)); }
+  #climate { left: var(--s2); }
+  #climate .lighting label { padding: 0; }
+  .lighting span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #zoom { right: var(--s2); }
+  #panel:not(.hidden) ~ #climate, #panel:not(.hidden) ~ #zoom { display: none; }
+}
+@media (max-width: 540px) {
+  #zoom { flex-direction: column; }
+  #z-in { margin-left: 0; margin-top: var(--s1); }
+  #climate { max-width: calc(100vw - 84px); }
+  #weather-status { font-size: var(--t-sm); }
+  #weather summary { gap: var(--s1); }
+}
+@media (max-height: 480px) {
+  #roster { max-height: calc(100dvh - 194px); }
+  #zoom { --tap: 36px; }
+  #climate .lighting label { padding: 0 var(--s1); }
 }

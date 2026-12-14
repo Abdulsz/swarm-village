@@ -3,3 +3,4 @@ data/
 art/
 *.tgz
 .claude/settings.local.json
+dist-web/

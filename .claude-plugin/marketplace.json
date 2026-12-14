@@ -1,0 +1,14 @@
+{
+  "name": "swarm-village",
+  "description": "Swarm Village: your coding agents as a living village, plus chat with other builders.",
+  "owner": {
+    "name": "Abdulsz"
+  },
+  "plugins": [
+    {
+      "name": "swarm-village",
+      "source": "./",
+      "description": "Watch your Claude Code subagents work as a living village, and chat with other builders while they run."
+    }
+  ]
+}

@@ -78,13 +78,20 @@ export function fieldTexture(crop = '#9bcf3f') {
   return Texture.from(c);
 }
 
-export function waterTexture() {
+// The water shaders sample this at several scales, with independent currents.
+export function noiseTexture() {
   const S = 256, [c, ctx] = canvas(S), rnd = rng(41);
-  ctx.fillStyle = '#2f9fc4'; ctx.fillRect(0, 0, S, S);
-  for (let i = 0; i < 26; i++) { const x = rnd() * S, y = rnd() * S, r = 30 + rnd() * 60; wrap(S, x, y, r, (X, Y) => blob(ctx, X, Y, r, rnd() < 0.5 ? 'rgba(90,200,230,A)' : 'rgba(20,110,160,A)', 0.4)); }
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.6;
-  for (let i = 0; i < 60; i++) { const x = rnd() * S, y = rnd() * S, w = 6 + rnd() * 14; wrap(S, x, y, w, (X, Y) => { ctx.beginPath(); ctx.moveTo(X - w, Y); ctx.quadraticCurveTo(X, Y - 3, X + w, Y); ctx.stroke(); }); }
-  return Texture.from(c);
+  const pixels = ctx.createImageData(S, S);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    pixels.data[i] = rnd() * 256;
+    pixels.data[i + 1] = rnd() * 256;
+    pixels.data[i + 2] = rnd() * 256;
+    pixels.data[i + 3] = 255;
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const texture = Texture.from(c);
+  texture.source.addressMode = 'repeat';
+  return texture;
 }
 
 export function rockTexture() {

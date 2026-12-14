@@ -4,12 +4,16 @@
   "description": "Watch your Claude Code subagents work as a living isometric fantasy village — see what each agent is doing and whisper extra context to it.",
   "type": "module",
   "bin": {
-    "swarm-village": "bin/swarm-village.mjs"
+    "swarm-village": "scripts/swarm-village.mjs"
   },
   "files": [
-    "bin/",
+    "scripts/",
+    ".claude-plugin/",
+    "hooks/",
     "server/",
     "public/",
+    "supabase/README.md",
+    "supabase/migrations/*.sql",
     "tools/simulate.mjs",
     "README.md",
     "LICENSE",
@@ -19,9 +23,11 @@
     "node": ">=18.17"
   },
   "scripts": {
-    "start": "node bin/swarm-village.mjs start",
-    "sim": "node bin/swarm-village.mjs simulate",
-    "art": "node tools/art.mjs"
+    "test": "node --test test/*.test.mjs",
+    "start": "node scripts/swarm-village.mjs start",
+    "sim": "node scripts/swarm-village.mjs simulate",
+    "art": "node tools/art.mjs",
+    "build:web": "node tools/build-web.mjs"
   },
   "keywords": [
     "claude-code",
@@ -43,11 +49,12 @@
     "url": "https://github.com/Abdulsz/swarm-village/issues"
   },
   "dependencies": {
-    "ws": "^8.23.2",
-    "pixi.js": "^8.23.0"
+    "pixi.js": "^8.23.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@fal-ai/client": "^1.11.0",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "supabase": "^3.6.0"
   }
 }

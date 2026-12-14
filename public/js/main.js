@@ -1,17 +1,27 @@
 import { Application, Container, Assets, Rectangle } from '/vendor/pixi.mjs';
 import { R, TW, TH, iso, CAT, HEROES, heroTitle, reducedMotion } from './config.js';
 import { World } from './world.js';
+import { Dolphins, Fountain } from './splashes.js';
+import { SkyControls } from './weather.js';
+import { Lighting, Rain } from './atmosphere.js';
+import { Water } from './water.js';
 import { Villager, Animal, FX, Sky, plate, bubble, easeOutBack } from './life.js';
 import { AgentView } from './agents.js';
+import { Islands } from './islands.js';
+import { Harbor } from './harbor.js';
 import { UI } from './ui.js';
+import { loadRuntime } from './runtime.js';
 
 const $ = (id) => document.getElementById(id);
 const setLoad = (s) => { $('load-sub').textContent = s; };
 
 // ------------------------------------------------------------------ boot
+const runtime = await loadRuntime();
+// The public site is only a harbor: agent HUD hidden, no local server to talk to.
+document.body.classList.toggle('web', runtime.web);
 await Promise.race([Promise.all(['700 14px Cinzel', '800 14px Cinzel', '700 12px "Nunito Sans"', '800 12px "Nunito Sans"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 2500))]);
 const app = new Application();
-await app.init({ resizeTo: window, backgroundAlpha: 0, antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true });
+await app.init({ resizeTo: window, preference: 'webgl', backgroundAlpha: 0, antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true });
 $('stage').appendChild(app.canvas);
 
 setLoad('Gathering heroes and timber…');
@@ -25,7 +35,8 @@ await Promise.all(Object.entries(manifest).flatMap(([group, items]) => Object.en
 const camera = new Container();
 app.stage.addChild(camera);
 const L = {};
-for (const k of ['sea', 'cliffs', 'groundGrid', 'groundTop', 'cloudShadows', 'overlay', 'world', 'fx', 'labels', 'sky']) { L[k] = new Container(); camera.addChild(L[k]); }
+for (const k of ['sea', 'cliffs', 'terrain', 'groundTop', 'water', 'cloudShadows', 'ripples', 'overlay', 'world', 'haze', 'lights', 'sky', 'rain', 'fx', 'labels']) { L[k] = new Container(); camera.addChild(L[k]); }
+L.groundGrid = L.terrain.addChild(new Container());
 L.world.sortableChildren = true;
 L.labels.sortableChildren = true;
 
@@ -37,6 +48,14 @@ world.placeCity();
 world.placeMountains();
 world.placeNature();
 world.placeLotMarkers();
+// Bake the road masks and blurred shadows once, keeping moving water independent.
+L.terrain.cacheAsTexture({ resolution: 1, antialias: false });
+const controls = new SkyControls(reducedMotion);
+const water = new Water(world);
+const lighting = new Lighting(world);
+const fountains = world.buildings.filter(b => b.name === 'fountain').map(b => new Fountain(world, b.sprite));
+const dolphins = reducedMotion ? null : new Dolphins(world);
+const rain = new Rain(L, camera);
 const fx = new FX(L.fx);
 const mapW = (2 * R + 1) * TW, mapH = (2 * R + 1) * TH;
 const sky = new Sky(L.sky, L.cloudShadows, { w: mapW, h: mapH });
@@ -66,22 +85,33 @@ const citTop = cit.y - cit.height;
 
 // ------------------------------------------------------------------ camera
 let zoom = 0.8, zoomTarget = 0.8, vel = { x: 0, y: 0 }, drag = null, dragMoved = false, camTween = null;
-const bounds = { x0: -R * TW / 2 - 200, x1: R * TW / 2 + 200, y0: -R * TH / 2 - 360, y1: R * TH / 2 + 260 };
-function clampCam() {
-  const vw = innerWidth, vh = innerHeight;
-  const minX = vw - bounds.x1 * zoom - (R * TW / 2) * zoom * 0, maxX = -bounds.x0 * zoom;
-  camera.x = Math.min(maxX + vw * 0.35, Math.max(vw - bounds.x1 * zoom - vw * 0.35 - (R * TW / 2) * zoom, camera.x));
-  camera.y = Math.min(-bounds.y0 * zoom + vh * 0.35 - (R * TH / 2) * zoom, Math.max(vh - bounds.y1 * zoom - vh * 0.35 - (R * TH / 2) * zoom, camera.y));
-}
 function lookAt(x, y, z = zoom, animate = true) {
-  const tx = innerWidth / 2 - x * z - (panelOpen() ? 200 : 0) + (rosterOpen() ? 160 : 0), ty = innerHeight / 2 - y * z + 20;
+  vel = { x: 0, y: 0 }; zoomAnchor = null; camTween = null;
+  const left = rosterOpen() ? $('roster').offsetWidth + 24 : 0;
+  const right = panelOpen() && innerWidth > 820 ? $('panel').offsetWidth + 24 : 0;
+  const tx = (innerWidth + left - right) / 2 - x*z;
+  const ty = innerHeight / 2 - y*z + (innerWidth <= 820 ? 48 : 14);
   if (!animate || reducedMotion) { zoom = zoomTarget = z; camera.scale.set(z); camera.position.set(tx, ty); return; }
   camTween = { x0: camera.x, y0: camera.y, z0: zoom, x1: tx, y1: ty, z1: z, t: 0 };
 }
 const panelOpen = () => !$('panel').classList.contains('hidden');
-const rosterOpen = () => innerWidth > 820 && !$('roster').classList.contains('collapsed');
-function fitTown(animate) { const z = Math.max(0.42, Math.min(1.0, Math.min(innerWidth / 1750, innerHeight / 1000))); lookAt(0, 40, z, animate); }
-function fitAll(animate) { const z = Math.max(0.3, Math.min(innerWidth / (mapW + 300), innerHeight / (mapH + 700))); lookAt(0, -40, z, animate); }
+const rosterOpen = () => !runtime.web && !document.body.classList.contains('visiting') && innerWidth > 820 && !$('roster').classList.contains('collapsed');
+function fitTown(animate) {
+  const z = Math.max(.42, Math.min(1, innerWidth / 2100, innerHeight / 1600));
+  lookAt(0, innerWidth <= 820 ? 65 : 142, z, animate);
+}
+function fitScale() {
+  const left = rosterOpen() ? $('roster').offsetWidth + 24 : 0;
+  const right = panelOpen() && innerWidth > 820 ? $('panel').offsetWidth + 24 : 0;
+  return Math.min(Math.max(innerWidth*.5, innerWidth-left-right)/(mapW+220), Math.max(200,innerHeight-170)/(mapH+690));
+}
+function fitAll(animate) { lookAt(0, -146, fitScale(), animate); }
+function fitCoast() {
+  const z = Math.min(1.5, Math.max(.69, innerWidth/1050), innerHeight/640);
+  lookAt(innerWidth <= 540 ? 56 : 20, 855, z);
+  // Time the first leap to arrive just after the camera settles.
+  coastStart = ambientTime;
+}
 
 app.stage.eventMode = 'static';
 app.stage.hitArea = new Rectangle(-1e5, -1e5, 2e5, 2e5);
@@ -98,11 +128,13 @@ const endDrag = () => { drag = null; };
 app.stage.on('pointerup', endDrag); app.stage.on('pointerupoutside', endDrag);
 app.canvas.addEventListener('wheel', (e) => {
   e.preventDefault(); camTween = null;
-  zoomTarget = Math.min(1.8, Math.max(0.3, zoomTarget * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
+  zoomTarget = Math.min(1.8, Math.max(Math.min(.3, fitScale()), zoomTarget * (e.deltaY < 0 ? 1.15 : 1 / 1.15)));
   zoomAnchor = { x: e.offsetX, y: e.offsetY };
 }, { passive: false });
 let zoomAnchor = null;
-const zoomBy = (f) => { camTween = null; zoomTarget = Math.min(1.8, Math.max(0.3, zoomTarget * f)); zoomAnchor = { x: innerWidth / 2, y: innerHeight / 2 }; };
+const zoomBy = (f) => { camTween = null; zoomTarget = Math.min(1.8, Math.max(Math.min(.3, fitScale()), zoomTarget * f)); zoomAnchor = { x: innerWidth / 2, y: innerHeight / 2 }; };
+$('z-town').onclick = () => fitTown(true);
+$('z-coast').onclick = fitCoast;
 $('z-in').onclick = () => zoomBy(1.25); $('z-out').onclick = () => zoomBy(1 / 1.25); $('z-fit').onclick = () => fitAll(true);
 window.addEventListener('keydown', (e) => { if (e.target.closest('textarea,input,select')) return; if (e.key === '+' || e.key === '=') zoomBy(1.2); if (e.key === '-') zoomBy(1 / 1.2); if (e.key === 'f') fitTown(true); });
 
@@ -113,7 +145,7 @@ const retired = new Set();
 const dict = (o) => Object.assign(Object.create(null), o);
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ctx = {
-  world, layers: L, art, fx, views, agents: dict(), sessions: dict(), currentSession: null, selectedId: null, hoverId: null,
+  web: runtime.web, world, layers: L, art, fx, views, agents: dict(), sessions: dict(), currentSession: null, selectedId: null, hoverId: null,
   dragged: () => dragMoved,
   hover(id, on, fromRoster) {
     ctx.hoverId = on ? id : null;
@@ -123,16 +155,23 @@ const ctx = {
   },
   select(id) {
     ctx.selectedId = id;
-    if (id) ui.open(id); else ui.close();
+    if (id) { harbor.close(); ui.open(id); } else ui.close();
   },
   focusAgent(id) { const v = views.get(id); if (v) lookAt(v.center.x, v.center.y - 40, Math.max(zoom, 0.95)); },
   whisperFx(id) { const v = views.get(id); if (v) { fx.emit(iso(0, 0).x, citTop + 40, { n: 12, kind: 'glow', color: 0x9fd8ff, speed: 120, up: 80, size: 8, life: 1 }); fx.ring(v.hero.c.x, v.hero.c.y, 0x8fd3ff, 60); } },
 };
 const ui = new UI(ctx);
+const islands = new Islands({
+  ctx, app, camera, lookAt, thPlate, thBubble,
+  onHarbor: () => harbor.open(),
+  onMove: (x, y) => harbor.client?.move(x, y),
+  onProject: () => harbor.open('chat'),
+});
+const harbor = new Harbor(ctx, islands, () => ui.tip(null), runtime);
 window.__village = ctx; window.__app = app;
-cit.on('pointerover', () => ui.tip('orchestrator'));
+cit.on('pointerover', () => { if (!harbor.away && !runtime.web) ui.tip('orchestrator'); });
 cit.on('pointerout', () => ui.tip(null));
-cit.on('pointertap', () => { if (!dragMoved) ctx.select('orchestrator'); });
+cit.on('pointertap', () => { if (!dragMoved) { if (harbor.away) harbor.open('chat'); else if (runtime.web) harbor.open(); else ctx.select('orchestrator'); } });
 $('session-select').addEventListener('change', (e) => { ctx.currentSession = e.target.value; syncViews(); });
 // many hook events per frame during a big swarm: rebuild views/roster at most once per frame
 let syncQueued = false;
@@ -178,6 +217,7 @@ setInterval(() => { const cut = Date.now() - 60000; while (toolTimes.length && t
 
 let booted = false;
 function connect() {
+  if (runtime.web) { $('conn').className = 'conn visitor'; $('conn-text').textContent = 'Visitor'; $('session-name').textContent = 'Public harbor'; return; }
   const ws = new WebSocket(`ws://${location.host}/ws`);
   const conn = $('conn'), ct = $('conn-text');
   ws.onopen = () => { conn.className = 'conn live'; ct.textContent = 'Live'; };
@@ -213,7 +253,10 @@ function connect() {
           v.fx('tool', msg.cat);
           const c = CAT[msg.cat] || CAT.tinker;
           if (a?.currentTool) ui.chronicle(c.icon, `<b>${escHtml(a.name)}</b> ${c.verb} ${escHtml(a.currentTool.summary || a.currentTool.tool)}`);
-        } else if (msg.fx === 'error') v.fx('error');
+        } else if (msg.fx === 'error') {
+          v.fx('error');
+          if (harbor.away) harbor.notice('An agent at home encountered an error.');
+        }
         else if (msg.fx === 'whisper-delivered') { v.fx('whisper'); ui.chronicle('messenger', `<b>${escHtml(a?.name)}</b> received your whisper`); }
       } else if (msg.fx === 'tool' && msg.sessionId === ctx.currentSession && msg.cat === 'summon') {
         const g = iso(world.gate[0], world.gate[1]);
@@ -227,15 +270,17 @@ function connect() {
 // ------------------------------------------------------------------ main loop
 fitTown(false);
 connect();
+if (runtime.web) harbor.open();
 setTimeout(() => $('loading').classList.add('out'), 250);
 setTimeout(() => $('loading').remove(), 1100);
 
-let t = 0;
+let t = 0, ambientTime = 0, coastStart = 0;
 app.ticker.add((tk) => {
   const dt = Math.min(0.25, tk.deltaMS / 1000); t += dt;
+  const elapsed = Math.min(.5, tk.elapsedMS / 1000);
   // camera
   if (camTween) {
-    camTween.t = Math.min(1, camTween.t + dt * 1.6);
+    camTween.t = Math.min(1, camTween.t + elapsed * 1.6);
     const k = 1 - Math.pow(1 - camTween.t, 3);
     zoom = zoomTarget = camTween.z0 + (camTween.z1 - camTween.z0) * k;
     camera.scale.set(zoom);
@@ -252,7 +297,14 @@ app.ticker.add((tk) => {
     if (!drag && (Math.abs(vel.x) > 0.1 || Math.abs(vel.y) > 0.1)) { camera.x += vel.x; camera.y += vel.y; vel.x *= 0.9; vel.y *= 0.9; }
   }
   // world
-  world.tick(t);
+  controls.update(elapsed);
+  if (!reducedMotion) ambientTime += elapsed;
+  const { night, rain: amount } = controls;
+  water.update(ambientTime, night, amount);
+  dolphins?.update(ambientTime - coastStart);
+  for (const fountain of fountains) fountain.update(ambientTime);
+  lighting.update(ambientTime, night, amount);
+  rain.update(ambientTime, amount, reducedMotion);
   sky.update(dt, t);
   for (const v of villagers) v.update(dt, t, L.fx);
   for (const a of animals) a.update(dt, t);
@@ -265,6 +317,7 @@ app.ticker.add((tk) => {
   if (thBubble.pop < 1) thBubble.pop = Math.min(1, thBubble.pop + dt * 5);
   thBubble.scale.set(easeOutBack(thBubble.pop) * sc);
   fx.update(dt);
+  islands.tick(dt, t, zoom, night);
 });
 // Keep whatever is at the centre of the screen centred when the window changes size.
 let lastSize = { w: innerWidth, h: innerHeight };

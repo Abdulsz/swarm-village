@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: ws://127.0.0.1:* ws://localhost:*; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'" />
   <title>Swarm Village</title>
   <link rel="icon" href="/assets/icons/trophy.webp" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Nunito+Sans:opsz,wght@6..12,500;6..12,600;6..12,700;6..12,800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/harbor.css" />
 </head>
 <body>
   <div id="stage" aria-label="Village map"></div>
@@ -102,11 +102,192 @@
   <div id="chronicle" aria-live="polite"></div>
   <div id="toasts" aria-live="polite"></div>
 
-  <div id="zoom" class="glass">
+  <div id="climate" class="glass" role="group" aria-label="Village atmosphere">
+    <fieldset class="lighting">
+      <legend class="sr-only">Time of day</legend>
+      <label><input type="radio" name="light" value="day" checked />
+        <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+        <span>Day</span>
+      </label>
+      <label><input type="radio" name="light" value="night" />
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/><path d="M17 3v5m-2.5-2.5h5"/></svg>
+        <span>Night</span>
+      </label>
+    </fieldset>
+    <details id="weather">
+      <summary>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 16a4 4 0 1 1 .7-7.9A6 6 0 0 1 18 9a3.5 3.5 0 1 1 0 7Z"/><path class="rain-icon" d="m8 19-1 2m6-2-1 2m6-2-1 2"/></svg>
+        <span class="sr-only">Weather</span><span id="weather-status">Clear · Auto</span>
+        <svg aria-hidden="true" class="chevron" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+      </summary>
+      <fieldset class="weather-options glass">
+        <legend class="sr-only">Rainfall</legend>
+        <label><input type="radio" name="weather" value="auto" checked />Auto</label>
+        <label><input type="radio" name="weather" value="clear" />Clear</label>
+        <label><input type="radio" name="weather" value="rain" />Rain</label>
+        <span id="weather-schedule"></span>
+      </fieldset>
+    </details>
+  </div>
+
+  <div id="zoom" class="glass" role="group" aria-label="Map controls">
+    <button class="icon-btn viewpoint" id="z-town" title="Center on the village" aria-label="View village">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21V8h4v4h3V5h4v7h3V8h4v13ZM8 5l4-3 4 3M10 21v-3a2 2 0 1 1 4 0v3"/></svg>
+      <span>Village</span>
+    </button>
+    <button class="icon-btn viewpoint" id="z-coast" title="Watch the dolphins and waterfall" aria-label="View coast">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7q2.5-3 5 0t5 0 5 0 5 0M2 12q2.5-3 5 0t5 0 5 0 5 0M2 17q2.5-3 5 0t5 0 5 0 5 0"/></svg>
+      <span>Coast</span>
+    </button>
+    <button class="icon-btn viewpoint" id="z-harbor" title="Multiplayer harbor" aria-label="Harbor" aria-controls="harbor" aria-expanded="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v12H3L12 2Zm3 4 5 8h-5ZM2 17h20l-4 4H6Z"/></svg>
+      <span>Harbor</span>
+    </button>
     <button class="icon-btn" id="z-in" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></button>
     <button class="icon-btn" id="z-out" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14" /></svg></button>
     <button class="icon-btn" id="z-fit" aria-label="Show whole village"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg></button>
   </div>
+
+  <div id="voyage" class="glass" hidden>
+    <button id="harbor-project"><span id="harbor-mode">Visiting</span> <strong id="harbor-host"></strong></button>
+    <button id="harbor-home" class="btn gold">Return home</button>
+  </div>
+  <div id="harbor-notice" class="glass" role="status"></div>
+
+  <aside id="harbor" class="glass" aria-labelledby="harbor-title" hidden>
+    <header>
+      <img src="/assets/heroes/captain.webp" alt="" width="84" height="96" />
+      <div><h2 id="harbor-title">The Harbor</h2><p id="harbor-status">Multiplayer</p></div>
+      <button class="icon-btn" id="harbor-close" aria-label="Close harbor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
+    <nav aria-label="Harbor" id="harbor-tabs" hidden>
+      <button data-view="explore">Explore</button>
+      <button data-view="chat">Chat</button>
+      <button data-view="match">1:1</button>
+      <button data-view="profile">My island</button>
+    </nav>
+    <p id="harbor-web" hidden>This is the public harbor. Your own agents stay on your machine — <a href="https://github.com/Abdulsz/swarm-village#readme" target="_blank" rel="noopener noreferrer">install Swarm Village locally</a> to show your village.</p>
+    <p id="harbor-info" role="status"></p>
+    <p id="harbor-error" role="alert"></p>
+    <div id="harbor-pages">
+      <section id="h-offline" hidden>
+        <h3>Local village</h3>
+        <p>Explore the docks in solo mode. To sail with other players, set <code>SWARM_RELAY_URL</code> as described in the README.</p>
+      </section>
+      <form id="h-login" method="post" hidden>
+        <h3>Meet other builders</h3>
+        <p>Chat with other builders while your agents work. No account needed.</p>
+        <label>Display name<input id="h-guest-name" maxlength="24" placeholder="Optional" autocomplete="nickname" /></label>
+        <div id="h-captcha" hidden></div>
+        <button type="button" class="btn gold" id="h-guest">Chat with builders</button>
+        <!-- Accounts (hosting your own island) are hidden for now; remove `hidden` to offer them again. -->
+        <details id="h-account" hidden>
+          <summary>Have an account? Host your own island</summary>
+          <label>Email<input type="email" id="h-email" required autocomplete="username" maxlength="254" /></label>
+          <label>Password<input type="password" id="h-password" required autocomplete="current-password" maxlength="128" /></label>
+          <button class="btn" id="h-auth">Sign in</button>
+          <button type="button" class="text-btn" id="h-new">Create an account</button>
+        </details>
+        <p class="h-note">Only your display name and hero are shared. Prompts, code and agent logs stay on this computer.</p>
+      </form>
+      <form id="h-profile" method="post" hidden>
+        <label>Player name<input id="h-name" minlength="2" maxlength="24" required autocomplete="nickname" /></label>
+        <fieldset id="h-heroes"><legend>Choose your traveler</legend></fieldset>
+        <p class="h-note">Players you visit see your name, hero and position.</p>
+        <label class="h-check" id="h-town-wrap"><input type="checkbox" id="h-town" /> Share my town with builders I chat with</label>
+        <p class="h-note" id="h-town-note">They see your guild buildings and how many agents are working. Never task text, paths or logs.</p>
+        <label class="h-check" id="h-open-wrap"><input type="checkbox" id="h-open" /> Open my island to signed-in players</label>
+        <fieldset id="h-share" hidden>
+          <legend>Public project</legend>
+          <label>Project name<input id="h-title" maxlength="64" placeholder="Optional" /></label>
+          <label>What are you building?<input id="h-description" maxlength="300" placeholder="Write a short description" /></label>
+          <label>Showcase link<input type="url" id="h-url" maxlength="512" placeholder="https://" /></label>
+          <label class="h-check" id="h-live-wrap"><input type="checkbox" id="h-live" /> Show live guild construction</label>
+          <p class="h-note" id="h-sharing"></p>
+        </fieldset>
+        <button class="btn gold" id="h-save">Save traveler</button>
+      </form>
+      <section id="h-explore" hidden>
+        <div id="h-commons">
+          <div><strong>Harbor Commons</strong><small id="h-commons-count">An open lobby for every builder</small></div>
+          <button type="button" class="btn gold" id="h-commons-join">Join</button>
+        </div>
+        <div id="h-pair-cta">
+          <div><strong>Chat one-to-one</strong><small>Get paired with another builder. Skip anytime.</small></div>
+          <button type="button" class="btn" id="h-pair-go">Find someone</button>
+        </div>
+        <div class="h-row"><h3>Open islands</h3><button type="button" id="h-refresh">Refresh</button></div>
+        <div id="h-chart" role="group" aria-label="Island chart">
+          <svg aria-hidden="true" viewBox="0 0 360 160" preserveAspectRatio="none">
+            <path class="route" d="M54 98C102 122 95 32 164 34S306 144 320 62"/>
+            <g class="sloop">
+              <path d="M-14 1h28l-7 7H-8Z" fill="#be6e34" stroke="#522b21" stroke-width="1.5"/>
+              <path d="M-2 -20V0h-11Q-13 -9 -2 -20" fill="#ffdc86"/>
+              <path d="M0 -18V0h11Z" fill="#fff1ca"/>
+              <path d="M-2 -21h10l-10 5Z" fill="#e5673a"/>
+            </g>
+            <g transform="translate(320 34)" stroke="#fae8a9" opacity=".65">
+              <circle r="16" fill="none"/><path d="M-21 0 -4 -4 0 -21 4 -4 21 0 4 4 0 21 -4 4Z" fill="#144859"/>
+              <path d="M0 -21 4 -4 0 0 -4 -4Z" fill="#ffe399"/>
+            </g>
+          </svg>
+          <div id="h-ports"></div>
+        </div>
+        <p id="h-empty">Looking for islands…</p>
+        <ul id="h-list"></ul>
+        <button class="text-btn" id="h-random" hidden>Visit a random island</button>
+        <p class="h-note">Click a path to walk. Select a guild hall or the citadel to see the project during a visit.</p>
+        <button class="text-btn" id="h-find">Find my traveler</button>
+      </section>
+      <section id="h-chat" hidden>
+        <h3 id="h-room"></h3>
+        <p id="h-intro"></p>
+        <a id="h-link" hidden target="_blank" rel="noopener noreferrer nofollow"></a>
+        <details id="h-members"><summary id="h-count"></summary><ul id="h-players"></ul></details>
+        <ol id="h-messages" aria-label="Island messages" role="log"></ol>
+        <form id="h-compose" method="post">
+          <label for="h-message" class="sr-only">Message everyone on this island</label>
+          <input id="h-message" required placeholder="Say something…" maxlength="240" autocomplete="off" />
+          <button class="btn gold">Send</button>
+        </form>
+        <div class="h-row" id="h-emotes">
+          <button data-emote="👋">👋 Wave</button><button data-emote="👏">👏 Cheer</button><button data-emote="✨">✨ Sparkle</button>
+        </div>
+        <p id="h-privacy" class="h-note"></p>
+      </section>
+      <section id="h-offline-chat" hidden>
+        <h3>You’re offline</h3>
+        <p>Nobody can see you, message you or match with you. Your village and agents keep running here.</p>
+        <button type="button" class="btn gold" id="h-online">Go online</button>
+      </section>
+      <section id="h-match" hidden>
+        <div id="h-partner">
+          <img id="h-partner-art" src="/assets/heroes/captain.webp" alt="" />
+          <div><h3 id="h-partner-name">One-to-one chat</h3><p id="h-pair-state" role="status"></p><p id="h-partner-busy"></p></div>
+          <button type="button" class="btn" id="h-partner-town" hidden>View town</button>
+        </div>
+        <ol id="h-pair-messages" aria-label="One-to-one messages" role="log" hidden></ol>
+        <form id="h-pair-compose" method="post" hidden>
+          <label for="h-pair-message" class="sr-only">Message your partner</label>
+          <input id="h-pair-message" required placeholder="Say hi…" maxlength="240" autocomplete="off" />
+          <button class="btn gold">Send</button>
+        </form>
+        <div class="h-row" id="h-pair-actions">
+          <button type="button" class="btn gold" id="h-pair-find">Find someone</button>
+          <button type="button" class="btn" id="h-pair-skip" hidden>Skip → next</button>
+          <button type="button" class="text-btn" id="h-pair-leave" hidden>Leave</button>
+          <button type="button" class="text-btn" id="h-pair-block" hidden>Block</button>
+        </div>
+        <p class="h-note">Only you and your partner can read this chat. Messages disappear after ten minutes. Skipping never pairs you with the same builder again right away.</p>
+      </section>
+    </div>
+    <footer>
+      <button id="h-docks">View docks</button>
+      <button id="h-lock" hidden>Close island</button>
+      <button id="h-presence" hidden>Appear offline</button>
+      <button id="h-out" hidden>Sign out</button>
+    </footer>
+  </aside>
 
   <div id="tooltip" class="glass hidden" role="tooltip"></div>
 
