@@ -95,6 +95,10 @@ const MAX_AGENTS_DONE = 300;          // finished agents kept in memory (oldest 
 const MAX_SESSIONS = 100;             // sessions kept (least recently seen, agent-less ones pruned)
 const MAX_PENDING_WHISPERS = 20;      // undelivered whispers per agent
 const PENDING_LAUNCH_TTL = 10 * 60e3; // Agent launches that never produced a SubagentStart
+// A crashed or killed Claude Code never sends SubagentStop. An agent is presumed gone once
+// neither it nor its session has sent anything for this long (a long single command in a
+// busy session keeps the session alive, so it is not swept).
+const STALE_AGENT_MS = Number(process.env.SWARM_VILLAGE_STALE_MS) || 60 * 60e3;
 
 // When a subagent ends by handing its report back through a tool call, the stop
 // event carries no final text. Recover the report from the end of its transcript.
@@ -187,6 +191,25 @@ function pruneAgents() {
   for (const id of gone) delete state.agents[id];
   broadcast({ type: 'remove', ids: gone });
 }
+function sweepStale() {
+  const cut = now() - STALE_AGENT_MS;
+  let swept = false;
+  for (const a of Object.values(state.agents)) {
+    if (a.status === 'done' || a.lastActive > cut) continue;
+    const session = state.sessions[a.sessionId];
+    if (session && session.lastSeen > cut) continue;
+    a.status = 'done';
+    a.endedAt = now();
+    a.currentTool = null;
+    a.lost = true;
+    if (!a.result) a.result = 'Stopped reporting. Its Claude Code session ended without saying the agent finished.';
+    emitAgent(a);
+    swept = true;
+  }
+  if (swept) pruneAgents();
+}
+setInterval(sweepStale, Math.min(5 * 60e3, Math.max(1000, STALE_AGENT_MS / 4))).unref();
+
 function prunePending(sid) {
   const q = pendingLaunches[sid]; if (!q) return;
   const cut = now() - PENDING_LAUNCH_TTL;
@@ -215,11 +238,14 @@ const emitFx = (fx) => broadcast({ type: 'fx', ...fx });
 // ---------- hook handling ----------
 // Plugin hooks and older settings-file hooks are not deduplicated by Claude Code, so a
 // user with both posts every event twice. Drop exact repeats seen within a few seconds.
+// The key is the whole payload: a resumed subagent that stops again soon after its first
+// stop sends a new event (new final message), and that one must not be dropped.
 const recentEvents = new Map();
 const DEDUPE_MS = 5000;
 function duplicate(ev) {
-  const id = str(ev.tool_use_id, 200) || str(ev.agent_id, 200);
-  const key = [str(ev.hook_event_name, 40), str(ev.session_id, 200), id].join('\u0000');
+  let body;
+  try { body = JSON.stringify(ev); } catch { body = ''; }
+  const key = str(ev.hook_event_name, 40) + '\u0000' + crypto.createHash('sha1').update(body).digest('base64');
   const t = now(), seen = recentEvents.get(key);
   if (recentEvents.size > 5000) for (const [k, at] of recentEvents) { if (t - at > DEDUPE_MS || recentEvents.size > 4000) recentEvents.delete(k); else break; }
   if (seen !== undefined && t - seen < DEDUPE_MS) return true;
@@ -304,6 +330,7 @@ function handleHook(ev) {
         const tuid = str(ev.tool_use_id, 200);
         const entry = list.findLast((e) => e.id === tuid) || (target.currentTool?.id === tuid ? target.currentTool : null);
         if (entry) { entry.status = failed ? 'error' : 'ok'; entry.ms = now() - entry.t; if (failed) entry.error = str(ev.error, 300); }
+        if (agentId) target.lastActive = now();
         if (target.currentTool?.id === tuid) target.currentTool = null;
         if (agentId) emitAgent(target); else emitSession(target);
         if (failed) emitFx({ fx: 'error', agentId });

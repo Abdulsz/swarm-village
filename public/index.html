@@ -163,7 +163,7 @@
       </button>
       <div id="h-menu" class="h-pop" hidden>
         <p id="h-identity"></p>
-        <button id="h-docks">View docks</button>
+        <button id="h-docks" hidden>View docks</button>
         <button id="h-lock" hidden>Close island</button>
         <button id="h-presence" hidden>Appear offline</button>
         <button id="h-out" hidden>Sign out</button>
@@ -171,10 +171,10 @@
       <button class="icon-btn" id="harbor-close" aria-label="Close harbor"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </header>
     <nav aria-label="Harbor" id="harbor-tabs" hidden>
-      <button data-view="explore">Explore</button>
+      <button data-view="explore">Lobby</button>
       <button data-view="chat">Chat</button>
       <button data-view="match">1:1</button>
-      <button data-view="profile">My island</button>
+      <button data-view="profile">Profile</button>
     </nav>
     <p id="harbor-web" hidden>This is the public harbor. Your own agents stay on your machine — <a href="https://github.com/Abdulsz/swarm-village#readme" target="_blank" rel="noopener noreferrer">install Swarm Village locally</a> to show your village.</p>
     <p id="harbor-info" role="status"></p>
@@ -201,7 +201,7 @@
       <form id="h-profile" method="post" hidden>
         <label>Player name<input id="h-name" minlength="2" maxlength="24" required autocomplete="nickname" /></label>
         <fieldset id="h-heroes"><legend>Choose your traveler</legend></fieldset>
-        <p class="h-note">Players you visit see your name, hero and position.</p>
+        <p class="h-note">Builders you chat with see your name and hero.</p>
         <label class="h-check" id="h-town-wrap"><input type="checkbox" id="h-town" /> Share my town with builders I chat with</label>
         <p class="h-note" id="h-town-note">They see your guild buildings and how many agents are working. Never task text, paths or logs.</p>
         <label class="h-check" id="h-open-wrap"><input type="checkbox" id="h-open" /> Open my island to signed-in players</label>
@@ -224,6 +224,8 @@
           <div><strong>Chat one-to-one</strong><small>Get paired with another builder. Skip anytime.</small></div>
           <button type="button" class="btn" id="h-pair-go">Find someone</button>
         </div>
+        <!-- Island hosting is hidden for now (chat and skip only). Set ISLANDS in harbor.js to bring it back. -->
+        <div id="h-islands" hidden>
         <div class="h-row"><h3>Open islands</h3><button type="button" id="h-refresh">Refresh</button></div>
         <div id="h-chart" role="group" aria-label="Island chart">
           <svg aria-hidden="true" viewBox="0 0 360 160" preserveAspectRatio="none">
@@ -246,6 +248,7 @@
         <button class="text-btn" id="h-random" hidden>Visit a random island</button>
         <p class="h-note">Click a path to walk. Select a guild hall or the citadel to see the project during a visit.</p>
         <button class="text-btn" id="h-find">Find my traveler</button>
+        </div>
       </section>
       <section id="h-chat" hidden>
         <div class="h-room-head">

@@ -104,6 +104,12 @@ function updateComposer(input) {
   if (input.value) input.style.height = input.scrollHeight + 'px';
 }
 
+// Island hosting and the island list are hidden for now: the harbor is chat and skip only.
+// Flip this (and unhide #h-islands / #h-docks in index.html) to bring them back.
+const ISLANDS = false;
+// After this long in the 1:1 queue with nobody found, say so instead of spinning forever.
+const LONELY_MS = 15_000;
+
 const OFFLINE_KEY = 'swarm-village-offline';
 const remembered = () => { try { return localStorage.getItem(OFFLINE_KEY) === '1'; } catch { return false; } };
 const remember = on => { try { on ? localStorage.setItem(OFFLINE_KEY, '1') : localStorage.removeItem(OFFLINE_KEY); } catch {} };
@@ -636,7 +642,7 @@ export class Harbor {
     if (!this.listKey) this.chart([]);
     this.listing = true;
     try {
-      const [villages, commons] = await Promise.all([this.client.list(), this.client.commonsStatus().catch(() => null)]);
+      const [villages, commons] = await Promise.all([ISLANDS ? this.client.list() : [], this.client.commonsStatus().catch(() => null)]);
       if (id !== this.id) return;
       if (commons) $('h-commons-count').textContent = commons.players
         ? commons.players + (commons.players === 1 ? ' builder chatting' : ' builders chatting') : 'Be the first to say hello';
@@ -932,9 +938,14 @@ export class Harbor {
     const src = '/assets/heroes/' + (Object.hasOwn(HEROES, partner?.avatar) ? partner.avatar : 'captain') + '.webp';
     if ($('h-partner-art').getAttribute('src') !== src) $('h-partner-art').src = src;
     $('h-partner-name').textContent = state === 'matched' && partner ? partner.name : 'One-to-one chat';
+    if (state !== 'waiting') this.waitingSince = 0;
+    else if (!this.waitingSince) this.waitingSince = Date.now();
+    const lonely = state === 'waiting' && Date.now() - this.waitingSince > LONELY_MS;
     $('h-pair-state').textContent = {
       idle: '',
-      waiting: 'Looking for someone to chat with…',
+      waiting: lonely
+        ? 'No one else is looking right now. You’ll be paired as soon as someone joins. The Commons is open meanwhile.'
+        : 'Looking for someone to chat with…',
       matched: '',
       partner_left: (partner?.name || 'Your partner') + ' left. Find someone new?',
     }[state];
