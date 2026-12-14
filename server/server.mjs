@@ -3,6 +3,7 @@
 // - Keeps a live model of sessions + subagents
 // - Broadcasts changes to the browser over WebSocket (/ws)
 // - Delivers "whispers" (user-added context) to a subagent via the hook reply's additionalContext
+import { multiplayerConfig, contentPolicy } from './multiplayer-config.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,15 +18,19 @@ const DATA = process.env.SWARM_VILLAGE_HOME || path.join(os.homedir(), '.swarm-v
 const PREFS_FILE = path.join(DATA, 'prefs.json');
 const LEGACY_PREFS = path.join(ROOT, 'data', 'prefs.json');
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return '0.0.0'; } })();
-// pixi.js may be hoisted above this package when installed as a dependency: walk up to find it.
-const PIXI = (() => {
+// Dependencies may be hoisted above this package.
+function vendorFile(...parts) {
   for (let dir = ROOT; ; dir = path.dirname(dir)) {
-    const f = path.join(dir, 'node_modules', 'pixi.js', 'dist', 'pixi.mjs');
+    const f = path.join(dir, 'node_modules', ...parts);
     if (fs.existsSync(f)) return f;
     if (path.dirname(dir) === dir) return null;
   }
-})();
+}
+const PIXI = vendorFile('pixi.js', 'dist', 'pixi.mjs');
+const SUPABASE = vendorFile('@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js');
+const multiplayer = SUPABASE && multiplayerConfig(path.join(ROOT, 'supabase', '.temp', 'village-client.json'));
 const PORT = Number(process.env.SWARM_VILLAGE_PORT || 4747);
+const CSP = contentPolicy(PORT, multiplayer);
 const HOST = '127.0.0.1';
 
 const HEROES = ['paladin', 'ranger', 'alchemist', 'engineer', 'wizard', 'smith', 'scout', 'bard', 'monk',
@@ -404,6 +409,11 @@ function trusted(req) {
 }
 
 const server = http.createServer(async (req, res) => {
+  res.setHeader('Content-Security-Policy', CSP);
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  res.setHeader('Cache-Control', 'no-store');
   let url;
   try { url = new URL(req.url, `http://${HOST}`); } catch { res.writeHead(400); return res.end(); }
   if (!trusted(req)) { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('forbidden origin'); }
@@ -444,6 +454,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (req.method === 'GET') {
+      if (url.pathname === '/api/multiplayer') return sendJson(res, 200, multiplayer);
+      if (url.pathname === '/vendor/supabase.js' && SUPABASE) return serveStatic(res, SUPABASE);
       if (url.pathname === '/api/health') return sendJson(res, 200, { app: 'swarm-village', version: VERSION, pid: process.pid, agents: Object.keys(state.agents).length });
       if (url.pathname === '/vendor/pixi.mjs') { if (!PIXI) { res.writeHead(500); return res.end('pixi.js not installed'); } return serveStatic(res, PIXI); }
       let rel; try { rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, ''); } catch { res.writeHead(400); return res.end(); }

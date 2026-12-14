@@ -10,6 +10,8 @@
     "bin/",
     "server/",
     "public/",
+    "supabase/README.md",
+    "supabase/migrations/*.sql",
     "tools/simulate.mjs",
     "README.md",
     "LICENSE",
@@ -19,6 +21,7 @@
     "node": ">=18.17"
   },
   "scripts": {
+    "test": "node --test test/*.test.mjs",
     "start": "node bin/swarm-village.mjs start",
     "sim": "node bin/swarm-village.mjs simulate",
     "art": "node tools/art.mjs"
@@ -43,11 +46,13 @@
     "url": "https://github.com/Abdulsz/swarm-village/issues"
   },
   "dependencies": {
-    "ws": "^8.23.2",
-    "pixi.js": "^8.23.0"
+    "@supabase/supabase-js": "^2.120.0",
+    "pixi.js": "^8.23.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@fal-ai/client": "^1.11.0",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "supabase": "^3.6.0"
   }
 }

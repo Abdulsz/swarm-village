@@ -372,7 +372,8 @@ export class World {
     return k === 'road' || k === 'plaza' || k === 'path' ? 1 : k === 'field' ? 5 : k === 'lot' ? 2 : 2.6;
   }
   findPath(from, to) {
-    const N = S * S, dist = new Float32Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1);
+    // Match the heap's double precision or the stale-entry check can drop valid paths.
+    const N = S * S, dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1);
     const start = idx(from[0], from[1]), goal = idx(to[0], to[1]);
     const heap = [[0, start]]; dist[start] = 0;
     const push = (d, i) => { heap.push([d, i]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };

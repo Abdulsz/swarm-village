@@ -1,0 +1,153 @@
+/* A dockside ledger, anchored to the map controls. */
+#harbor [hidden], #harbor[hidden], #voyage[hidden] { display: none !important; }
+#harbor-notice:empty,
+#harbor p:empty, body.visiting :is(#roster,#panel,#chronicle,#tooltip,#session-select) { display: none; }
+#zoom #z-harbor { color: #b5ecf1; background-color: rgba(48,136,158,.18); border-color: #6396a677; }
+#zoom #z-harbor svg { stroke: currentColor; }
+#zoom #z-harbor:is(:hover,[aria-expanded="true"]) { border-color: #a6e8f3; background-color: #195064; }
+#z-harbor:is(.hosting,.unread)::before {
+  content: ''; position: absolute; right: 2px; top: 2px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--green); box-shadow: 0 0 7px currentColor;
+}
+#z-harbor.unread::before { background: var(--gold); }
+#harbor {
+  position: fixed; z-index: 16; bottom: 82px; right: 16px;
+  width: min(392px, calc(100vw - 32px)); max-height: calc(100dvh - 100px);
+  overflow: hidden; display: flex; flex-direction: column; color: var(--ink);
+  line-height: 1.42; font-size: 14px; overflow-wrap: anywhere;
+}
+#harbor > header {
+  flex: none; position: relative; display: flex; align-items: center; gap: 12px;
+  min-height: 88px; padding: 12px 14px 12px 107px; overflow: hidden;
+  background:
+    repeating-radial-gradient(circle at 13% 60%,transparent 0 21px,#ffefbb20 22px,transparent 23px 32px),
+    linear-gradient(105deg,#28637b 0%,#1a3f4c 35%,#18202c 95%);
+  border-bottom: 1px solid var(--line);
+}
+#harbor > header img {
+  position: absolute; left: 10px; bottom: -7px; object-fit: contain; object-position: bottom;
+  filter: drop-shadow(2px 3px 5px #0b131a88);
+}
+#harbor header div { flex: 1; }
+#harbor h2, #harbor h3 { font: 700 18px/1.35 var(--display); color: var(--gold-hi); margin: 0; }
+#harbor h2 { font-size: 21px; }
+#harbor p { margin: 6px 0 0; color: var(--ink-2); }
+#harbor #harbor-status { font-size: 13px; font-weight: 700; color: #c3e9ef; margin: 3px 0 0; }
+#harbor #harbor-info, #harbor #harbor-error { padding: 10px 18px; margin: 0; border-bottom: 1px solid var(--line-soft); }
+#harbor #harbor-info { color: #ace8cd; }
+#harbor #harbor-error { color: #ffaca0; }
+#harbor #harbor-pages { overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 20px; }
+#harbor :is(nav,footer,.h-row,#h-compose), #voyage { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#harbor :is(nav,footer) { padding: 5px 12px; }
+#harbor nav { border-bottom: 1px solid var(--line-soft); }
+#harbor nav button { flex: 1; }
+#harbor footer { border-top: 1px solid var(--line-soft); }
+#harbor button:not(.btn,.text-btn,.icon-btn), #harbor-project {
+  font: 700 14px var(--body); background: transparent; border: 1px solid transparent;
+  cursor: pointer; color: var(--gold-hi); padding: 6px 8px; min-height: 38px; border-radius: 5px;
+}
+#harbor button:not(.btn,.text-btn,.icon-btn):is(:hover,[aria-pressed="true"]), #harbor-project:hover {
+  border-color: var(--line); background: #f0c86918; color: #fff0ca;
+}
+#harbor :is(.btn,.text-btn) { min-height: 42px; justify-content: center; }
+#harbor :is(#h-login,#h-profile) > button, #h-explore > button { width: 100%; margin-top: 14px; }
+#harbor #h-new { margin-top: 8px; }
+#harbor .h-note { font-size: 13px; margin-top: 12px; }
+#harbor fieldset { margin: 14px 0 0; padding: 0; border: none; min-width: 0; }
+#harbor label, #harbor legend { display: block; font-weight: 700; margin: 12px 0 0; font-size: 13px; }
+#harbor legend { color: var(--gold-hi); padding: 0; }
+#h-profile > label:first-child { margin: 0; }
+#harbor input:not([type="checkbox"],[type="radio"]) {
+  width: 100%; min-width: 0; margin-top: 5px; background: #0a080e91;
+  color: var(--ink); font: 600 15px var(--body); padding: 9px 11px; border: 1px solid var(--line); border-radius: 5px;
+}
+#harbor input::placeholder { color: #b6ab97; }
+#harbor input:focus-visible { outline-color: var(--gold-hi); }
+#harbor .h-check { display: flex; align-items: center; gap: 9px; cursor: pointer; min-height: 36px; font-size: 14px; }
+#harbor .h-check input { accent-color: var(--gold); width: 18px; height: 18px; margin: 0; flex-shrink: 0; }
+#harbor #h-heroes { display: grid; gap: 5px; grid-template-columns: repeat(6,1fr); }
+#h-heroes legend { margin-bottom: 8px; }
+#harbor #h-heroes label {
+  position: relative; margin: 0; border: 1px solid var(--line-soft); border-radius: 5px;
+  background: radial-gradient(ellipse at bottom, color-mix(in srgb,var(--hero) 45%, transparent),transparent);
+}
+#h-heroes input { position: absolute; inset: 0; height: 100%; width: 100%; margin: 0; cursor: pointer; opacity: 0; }
+#h-heroes img { display: block; height: 47px; width: 100%; object-fit: contain; }
+#harbor #h-heroes label:is(:has(:checked),:hover) { background-color: #f4d78840; border-color: var(--gold); }
+#h-heroes label:has(:focus-visible) { outline: 2px solid var(--gold-hi); outline-offset: 1px; }
+#harbor :is(ol,ul) { padding: 0; list-style: none; margin: 0; }
+#h-list li, #h-players li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line-soft); padding: 8px 0; }
+#h-list li > div { display: grid; flex: 1; }
+#h-list li img { width: 46px; height: 62px; object-fit: contain; }
+#h-list small { color: var(--ink-2); font-size: 13px; }
+#h-list strong, #h-messages strong { color: var(--gold-hi); }
+#h-messages .mine { color: #95e8c7; }
+#h-messages small { color: #afdff9; }
+#harbor #h-link { color: #b0e9f8; text-decoration: underline; display: inline-block; margin-top: 7px; }
+#h-members { margin-top: 10px; }
+#h-members summary { color: #b0e9f8; cursor: pointer; padding: 6px 0; }
+#harbor #h-messages { border-block: 1px solid var(--line-soft); max-height: min(30dvh,240px); overflow-y: auto; margin: 8px 0 12px; padding: 8px 0; }
+#h-messages li { padding: 5px 0; unicode-bidi: plaintext; }
+#harbor #h-compose #h-message { margin: 0; flex: 1; }
+#h-compose button { flex: none; white-space: nowrap; }
+#harbor[aria-busy="true"] { cursor: progress; }
+#harbor[aria-busy="true"] .btn { opacity: .65; cursor: progress; }
+#h-emotes { margin-top: 6px; }
+#voyage { position: fixed; left: 16px; top: 96px; z-index: 12; padding: 6px; max-width: calc(100vw - 32px); }
+#harbor-project { display: grid; text-align: left; min-width: 0; }
+#harbor-project span { color: var(--ink-2); font-size: 12px; }
+#harbor-project strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#harbor-home { flex: none; min-height: 42px; }
+#harbor-notice { z-index: 15; position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); max-width: min(440px,90vw); width: max-content; padding: 10px 16px; pointer-events: none; text-align: center; }
+#h-chart {
+  position: relative; isolation: isolate; height: 165px; overflow: hidden;
+  margin: 8px 0; border: 1px solid var(--line); border-radius: 6px;
+  background:
+    repeating-linear-gradient(#b1e9ea0e 0 1px,transparent 1px 32px),
+    repeating-linear-gradient(90deg,#b1e9ea0e 0 1px,transparent 1px 32px),
+    radial-gradient(ellipse at 14% 65%,#38bfc1ad,transparent 36%),
+    radial-gradient(ellipse at 85% 64%,#188b98,transparent 47%),#174d65;
+  box-shadow: inset 0 0 20px #0e2135ba;
+}
+#h-chart svg { position: absolute; width: 100%; height: 100%; }
+#h-chart .route { stroke: #ffefc291; stroke-width: 2; stroke-dasharray: 3 6; fill: none; stroke-linecap: round; }
+#h-chart .sloop { transform: translate(116px,60px); }
+@media (prefers-reduced-motion: no-preference) {
+  #h-chart .sloop { animation: harbor-bob 3s ease-in-out infinite alternate; }
+  @keyframes harbor-bob {
+    from { transform: translate(106px,75px) rotate(-6deg); }
+    to { transform: translate(115px,69px) rotate(5deg); }
+  }
+}
+#harbor #h-ports button {
+  position: absolute; width: 31%; padding: 0; height: 86px; left: 1%; bottom: 12px;
+  background: transparent; border: none; display: flex; align-items: center; flex-direction: column;
+}
+#harbor #h-ports button:nth-child(2) { left: 34.5%; bottom: 68px; }
+#harbor #h-ports button:nth-child(3) { left: 66%; }
+#h-ports button::before {
+  content: ''; position: absolute; top: 38px; width: 66px; height: 22px; border-radius: 50%;
+  background: #81bf61; box-shadow: 0 2px 0 #e8c37f,0 5px 0 #98613a,0 6px 0 2px #c3ffffbd,0 7px 0 6px #77f5ee40;
+}
+#h-ports img { position: relative; object-fit: contain; width: 60px; height: 54px; filter: drop-shadow(1px 2px 2px #21152280); }
+#h-ports span {
+  position: relative; margin-top: 10px; padding: 2px 7px; max-width: 100%; border-radius: 4px;
+  border: 1px solid #d8bb74; background: #251e21; text-overflow: ellipsis;
+  overflow: hidden; white-space: nowrap; font-size: 12px; flex-shrink: 0;
+}
+#h-ports button:hover span { background: var(--gold-hi); color: #231817; }
+#h-ports button[aria-current="location"] span::before { content: '◆ '; color: #86e5c2; }
+@media (max-width: 820px) {
+  #harbor { bottom: max(8px,env(safe-area-inset-bottom)); right: 8px; width: min(392px,calc(100vw - 16px)); max-height: calc(100dvh - 16px); }
+  #voyage { top: 118px; left: 8px; max-width: calc(100vw - 16px); }
+  #harbor input:not([type="checkbox"],[type="radio"]) { font-size: 16px; }
+  #harbor #harbor-pages { padding: 14px; }
+  #harbor-notice { width: calc(100vw - 96px); left: 12px; transform: none; }
+}
+@media (min-width: 541px) and (max-width: 620px) { #zoom { flex-direction: column; } }
+@media (max-height: 500px) {
+  #harbor { bottom: 6px; max-height: calc(100dvh - 12px); }
+  #harbor > header { min-height: 54px; padding-block: 4px; padding-left: 16px; }
+  #harbor header img { display: none; }
+  #harbor :is(nav,footer) { padding-block: 0; }
+}

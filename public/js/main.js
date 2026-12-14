@@ -7,6 +7,8 @@ import { Lighting, Rain } from './atmosphere.js';
 import { Water } from './water.js';
 import { Villager, Animal, FX, Sky, plate, bubble, easeOutBack } from './life.js';
 import { AgentView } from './agents.js';
+import { Islands } from './islands.js';
+import { Harbor } from './harbor.js';
 import { UI } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -89,7 +91,7 @@ function lookAt(x, y, z = zoom, animate = true) {
   camTween = { x0: camera.x, y0: camera.y, z0: zoom, x1: tx, y1: ty, z1: z, t: 0 };
 }
 const panelOpen = () => !$('panel').classList.contains('hidden');
-const rosterOpen = () => innerWidth > 820 && !$('roster').classList.contains('collapsed');
+const rosterOpen = () => !document.body.classList.contains('visiting') && innerWidth > 820 && !$('roster').classList.contains('collapsed');
 function fitTown(animate) {
   const z = Math.max(.42, Math.min(1, innerWidth / 2100, innerHeight / 1600));
   lookAt(0, innerWidth <= 820 ? 65 : 142, z, animate);
@@ -149,16 +151,23 @@ const ctx = {
   },
   select(id) {
     ctx.selectedId = id;
-    if (id) ui.open(id); else ui.close();
+    if (id) { harbor.close(); ui.open(id); } else ui.close();
   },
   focusAgent(id) { const v = views.get(id); if (v) lookAt(v.center.x, v.center.y - 40, Math.max(zoom, 0.95)); },
   whisperFx(id) { const v = views.get(id); if (v) { fx.emit(iso(0, 0).x, citTop + 40, { n: 12, kind: 'glow', color: 0x9fd8ff, speed: 120, up: 80, size: 8, life: 1 }); fx.ring(v.hero.c.x, v.hero.c.y, 0x8fd3ff, 60); } },
 };
 const ui = new UI(ctx);
+const islands = new Islands({
+  ctx, app, camera, lookAt, thPlate, thBubble,
+  onHarbor: () => harbor.open(),
+  onMove: (x, y) => harbor.client?.move(x, y),
+  onProject: () => harbor.open('chat'),
+});
+const harbor = new Harbor(ctx, islands, () => ui.tip(null));
 window.__village = ctx; window.__app = app;
-cit.on('pointerover', () => ui.tip('orchestrator'));
+cit.on('pointerover', () => { if (!harbor.away) ui.tip('orchestrator'); });
 cit.on('pointerout', () => ui.tip(null));
-cit.on('pointertap', () => { if (!dragMoved) ctx.select('orchestrator'); });
+cit.on('pointertap', () => { if (!dragMoved) { if (harbor.away) harbor.open('chat'); else ctx.select('orchestrator'); } });
 $('session-select').addEventListener('change', (e) => { ctx.currentSession = e.target.value; syncViews(); });
 // many hook events per frame during a big swarm: rebuild views/roster at most once per frame
 let syncQueued = false;
@@ -239,7 +248,10 @@ function connect() {
           v.fx('tool', msg.cat);
           const c = CAT[msg.cat] || CAT.tinker;
           if (a?.currentTool) ui.chronicle(c.icon, `<b>${escHtml(a.name)}</b> ${c.verb} ${escHtml(a.currentTool.summary || a.currentTool.tool)}`);
-        } else if (msg.fx === 'error') v.fx('error');
+        } else if (msg.fx === 'error') {
+          v.fx('error');
+          if (harbor.away) harbor.notice('An agent at home encountered an error.');
+        }
         else if (msg.fx === 'whisper-delivered') { v.fx('whisper'); ui.chronicle('messenger', `<b>${escHtml(a?.name)}</b> received your whisper`); }
       } else if (msg.fx === 'tool' && msg.sessionId === ctx.currentSession && msg.cat === 'summon') {
         const g = iso(world.gate[0], world.gate[1]);
@@ -299,6 +311,7 @@ app.ticker.add((tk) => {
   if (thBubble.pop < 1) thBubble.pop = Math.min(1, thBubble.pop + dt * 5);
   thBubble.scale.set(easeOutBack(thBubble.pop) * sc);
   fx.update(dt);
+  islands.tick(dt, t, zoom, night);
 });
 // Keep whatever is at the centre of the screen centred when the window changes size.
 let lastSize = { w: innerWidth, h: innerHeight };
