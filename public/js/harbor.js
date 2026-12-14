@@ -21,6 +21,89 @@ function portrait(avatar) {
   return image;
 }
 
+const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+
+function messageRow(message, mine, avatar, host) {
+  const row = node('li');
+  row.dataset.message = String(message.id);
+  if (mine) row.className = 'mine';
+  else row.append(portrait(avatar));
+  const content = node('div');
+  const meta = node('div');
+  meta.className = 'h-meta';
+  meta.append(node('bdi', mine ? 'You' : message.name));
+  if (mine) meta.classList.add('sr-only');
+  if (host) meta.append(node('small', 'Host'));
+  const date = new Date(message.created_at);
+  if (message.created_at && Number.isFinite(date.getTime())) {
+    const time = node('time', clock.format(date));
+    time.dateTime = date.toISOString();
+    meta.append(time);
+    row.title = time.textContent;
+  }
+  const body = node('span', message.body);
+  body.dir = 'auto';
+  content.append(meta, body);
+  row.append(content);
+  return row;
+}
+
+function latest(list) {
+  list.scrollTop = list.scrollHeight;
+  list.nextElementSibling.hidden = true;
+}
+
+// Keep existing rows on sync so reading, selection and screen-reader announcements survive polling.
+function renderThread(list, messages, me, players, host, reset) {
+  const follow = reset || list.scrollHeight - list.scrollTop - list.clientHeight < 44;
+  const previous = new Map([...list.children].map(row => [row.dataset.message, row]));
+  const edge = list.getBoundingClientRect().top;
+  const anchor = [...list.children].find(row => row.getBoundingClientRect().bottom > edge);
+  const top = anchor?.getBoundingClientRect().top;
+  const keep = new Set(messages.map(message => String(message.id)));
+  for (const [key, row] of previous) if (!keep.has(key)) row.remove();
+  if (!messages.length) {
+    const empty = node('li');
+    empty.className = 'h-empty';
+    const icon = node('img');
+    icon.src = '/assets/icons/messenger.webp';
+    icon.alt = '';
+    empty.append(icon, node('strong', 'Say hello'));
+    list.append(empty);
+    latest(list);
+    return;
+  }
+  let added = false;
+  for (const [index, message] of messages.entries()) {
+    let row = previous.get(String(message.id));
+    if (!row) {
+      const avatar = players.find(player => player?.id === message.player_id)?.avatar;
+      row = messageRow(message, message.player_id === me, avatar, message.player_id === host);
+      list.insertBefore(row, list.children[index] ?? null);
+      added = true;
+    }
+    const prior = messages[index - 1];
+    const grouped = prior && prior.player_id === message.player_id &&
+      Math.abs(Date.parse(message.created_at) - Date.parse(prior.created_at)) < 120000;
+    row.classList.toggle('followup', grouped);
+  }
+  if (follow || (added && messages.at(-1).player_id === me)) latest(list);
+  else {
+    if (anchor?.isConnected) list.scrollTop += anchor.getBoundingClientRect().top - top;
+    if (added) list.nextElementSibling.hidden = false;
+  }
+}
+
+function updateComposer(input) {
+  const remaining = input.maxLength - input.value.length;
+  const counter = input.form.querySelector('.h-counter');
+  counter.hidden = remaining > 30;
+  counter.textContent = String(remaining);
+  input.form.querySelector('[type="submit"]').disabled = !input.value.trim();
+  input.style.height = 'auto';
+  if (input.value) input.style.height = input.scrollHeight + 'px';
+}
+
 const OFFLINE_KEY = 'swarm-village-offline';
 const remembered = () => { try { return localStorage.getItem(OFFLINE_KEY) === '1'; } catch { return false; } };
 const remember = on => { try { on ? localStorage.setItem(OFFLINE_KEY, '1') : localStorage.removeItem(OFFLINE_KEY); } catch {} };
@@ -61,6 +144,74 @@ export class Harbor {
       label.style.setProperty('--hero', hero.color);
       label.append(input, portrait(key));
       $('h-heroes').append(label);
+    }
+    const disclosures = [$('h-options'), $('h-react')];
+    const viewport = window.visualViewport;
+    if (viewport) {
+      const fit = () => {
+        const keyboard = viewport.scale === 1 && window.innerHeight - viewport.height > 100;
+        this.panel.toggleAttribute('data-keyboard', keyboard);
+        if (keyboard) {
+          this.panel.style.setProperty('--available', viewport.height + 'px');
+          this.panel.style.setProperty('--inset', (window.innerHeight - viewport.height - viewport.offsetTop) + 'px');
+        }
+      };
+      viewport.addEventListener('resize', fit);
+      viewport.addEventListener('scroll', fit);
+      fit();
+    }
+    this.dismiss = (except, restore = false) => {
+      for (const control of disclosures) {
+        const pop = $(control.getAttribute('aria-controls'));
+        if (pop.hidden || control.contains(except) || pop.contains(except)) continue;
+        control.setAttribute('aria-expanded', 'false');
+        pop.hidden = true;
+        if (restore) control.focus();
+      }
+      const members = $('h-members');
+      if (members.open && !members.contains(except)) {
+        members.open = false;
+        if (restore) members.querySelector('summary').focus();
+      }
+    };
+    for (const control of disclosures) {
+      const pop = $(control.getAttribute('aria-controls'));
+      control.onclick = () => {
+        pop.hidden = !pop.hidden;
+        control.setAttribute('aria-expanded', String(!pop.hidden));
+      };
+      pop.addEventListener('click', event => {
+        if (event.target.closest('button')) this.dismiss(null, !this.panel.hidden);
+      });
+    }
+    for (const event of ['pointerdown', 'focusin']) {
+      document.addEventListener(event, e => { if (!this.panel.hidden) this.dismiss(e.target); });
+    }
+    for (const list of [$('h-messages'), $('h-pair-messages')]) {
+      const jump = list.nextElementSibling;
+      jump.onclick = () => { latest(list); list.focus({ preventScroll: true }); };
+      let following = true;
+      list.onscroll = () => {
+        if (!list.clientHeight) return;
+        following = list.scrollHeight - list.scrollTop - list.clientHeight < 44;
+        if (following) jump.hidden = true;
+      };
+      new ResizeObserver(() => {
+        if (following && list.clientHeight) latest(list);
+      }).observe(list);
+    }
+    for (const input of [$('h-message'), $('h-pair-message')]) {
+      input.oninput = () => {
+        // The relay accepts one line. Wrap visually and normalize pasted line breaks.
+        if (input.value.includes('\n')) input.value = input.value.replace(/\n+/g, ' ');
+        updateComposer(input);
+      };
+      input.onkeydown = event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        if (input.value.trim()) input.form.requestSubmit();
+      };
+      input.form.addEventListener('submit', () => input.focus({ preventScroll: true }));
     }
     this.tabs.forEach(tab => tab.onclick = () => this.page(tab.dataset.view));
     $('z-harbor').onclick = () => this.panel.hidden ? this.open() : this.close();
@@ -162,13 +313,18 @@ export class Harbor {
     $('h-pair-compose').onsubmit = event => {
       event.preventDefault();
       const text = $('h-pair-message').value;
+      if (!text.trim()) return;
       this.run(async () => {
         await this.client.sayToPartner(text);
         if ($('h-pair-message').value === text) $('h-pair-message').value = '';
+        updateComposer($('h-pair-message'));
       });
     };
     window.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && !this.panel.hidden) this.close();
+      if (event.key !== 'Escape' || this.panel.hidden) return;
+      if ($('h-members').open || disclosures.some(item => item.getAttribute('aria-expanded') === 'true')) {
+        this.dismiss(null, true);
+      } else this.close();
     });
     window.addEventListener('pagehide', () => { this.client?.disconnect(); this.offline(); this.close(); });
     setInterval(() => {
@@ -242,6 +398,7 @@ export class Harbor {
 
   close() {
     if (this.panel.hidden) return;
+    this.dismiss();
     this.panel.hidden = true;
     $('z-harbor').setAttribute('aria-expanded', 'false');
     $('h-password').value = '';
@@ -251,18 +408,21 @@ export class Harbor {
 
   page(view) {
     this.info('');
+    this.dismiss();
     this.current = view;
+    this.panel.dataset.page = view;
     for (const section of $('harbor-pages').children) section.hidden = section.id !== 'h-' + view;
     $('harbor-pages').scrollTop = 0;
     for (const tab of this.tabs) tab.setAttribute('aria-pressed', String(tab.dataset.view === view));
     if (view === 'explore') this.discover();
+    if (view === 'chat' || view === 'match') updateComposer($(view === 'chat' ? 'h-message' : 'h-pair-message'));
     if (view === 'chat') {
       this.unread = false;
-      $('h-messages').scrollTop = $('h-messages').scrollHeight;
+      latest($('h-messages'));
     }
     if (view === 'profile') this.edit();
     if (view === 'login') this.loadCaptcha();
-    if (view === 'match') { this.pairUnread = false; this.renderMatch(); }
+    if (view === 'match') { this.pairUnread = false; this.renderMatch(); latest($('h-pair-messages')); }
     this.chatting();
     this.status();
   }
@@ -274,17 +434,23 @@ export class Harbor {
 
   status() {
     const open = this.profile?.is_open && !this.guest;
+    $('harbor-web').hidden = !this.runtime.web || !!this.profile;
     $('harbor-tabs').hidden = !this.profile || !!this.unavailable;
     $('h-presence').hidden = !this.profile;
     $('h-presence').textContent = this.unavailable ? 'Go online' : 'Appear offline';
     $('h-out').hidden = !this.id;
     $('h-lock').hidden = !open;
-    $('harbor-status').textContent = this.stale ? 'Reconnecting…' : this.profile
-      ? this.profile.name + (this.guest ? ' · Guest' : open ? ' · Open to visitors' : ' · Private island') : 'Multiplayer';
+    const headerArt = this.panel.querySelector('header img');
+    const hero = this.profile?.avatar;
+    const src = '/assets/heroes/' + (Object.hasOwn(HEROES, hero) ? hero : 'captain') + '.webp';
+    if (headerArt.getAttribute('src') !== src) headerArt.src = src;
+    $('harbor-status').textContent = this.stale ? 'Reconnecting…' : '';
+    $('h-identity').textContent = this.profile
+      ? this.profile.name + (this.guest ? ' · Guest' : open ? ' · Open to visitors' : ' · Private island') : '';
     $('z-harbor').classList.toggle('hosting', !!open);
     $('z-harbor').classList.toggle('unread', !!this.unread);
-    document.querySelector('[data-view="chat"]').textContent = this.unread ? 'Chat •' : 'Chat';
-    document.querySelector('[data-view="match"]').textContent = this.pairUnread ? '1:1 •' : '1:1';
+    $('harbor-tabs').querySelector('[data-view="chat"]').textContent = this.unread ? 'Chat •' : 'Chat';
+    $('harbor-tabs').querySelector('[data-view="match"]').textContent = this.pairUnread ? '1:1 •' : '1:1';
     $('z-harbor').classList.toggle('unread', !!(this.unread || this.pairUnread));
   }
 
@@ -363,6 +529,7 @@ export class Harbor {
     this.match = null;
     this.pairKey = null;
     $('h-pair-message').value = '';
+    updateComposer($('h-pair-message'));
     $('h-pair-messages').replaceChildren();
     this.memberKey = this.messageKey = this.listKey = null;
     $('h-list').replaceChildren();
@@ -372,6 +539,7 @@ export class Harbor {
     $('h-players').replaceChildren();
     $('h-messages').replaceChildren();
     $('h-message').value = '';
+    updateComposer($('h-message'));
     $('h-profile').reset();
     $('h-login').reset();
     $('voyage').hidden = true;
@@ -533,6 +701,7 @@ export class Harbor {
       this.seen.clear();
       this.unread = false;
       $('h-message').value = '';
+      updateComposer($('h-message'));
       $('h-members').open = false;
       this.voyage();
       if (wasAway && !this.away && !this.lobby && !this.busy && !refused) this.notice('That island closed. You’re back home.');
@@ -553,16 +722,16 @@ export class Harbor {
     }
     this.seen = new Set(messages.map(m => m.id));
     this.status();
-    this.chat();
+    this.chat(changed);
   }
 
-  chat() {
+  chat(changed = false) {
     const { island, players, messages } = this.room;
     const commons = island.id === COMMONS;
     const hosting = island.id === this.id;
-    $('h-room').textContent = commons ? 'Harbor Commons' : island.title || island.name + '’s island';
-    $('h-intro').textContent = commons ? 'An open lobby for every builder. Say what you’re working on while your agents run.'
-      : island.description || (this.away ? 'The owner hasn’t added a description yet.' : '');
+    $('h-room').textContent = commons ? 'Public chat' : island.title || island.name + '’s island';
+    $('h-intro').textContent = commons ? ''
+      : island.description || '';
     const link = $('h-link');
     link.hidden = !island.url;
     if (island.url) {
@@ -570,16 +739,13 @@ export class Harbor {
       link.textContent = 'Open showcase ↗ ' + new URL(island.url).host;
     } else link.removeAttribute('href');
     const open = island.is_open;
-    for (const id of ['h-members', 'h-compose', 'h-emotes', 'h-messages']) $(id).hidden = !open;
-    $('h-privacy').textContent = commons
-      ? 'Everyone in the Commons can read your messages. Mute anyone who bothers you, or try a one-to-one chat.'
-      : open ? 'Everyone here can read your messages. You can see the last 10 minutes of this visit.'
-      : 'Chat is available on open islands. Explore another island or open yours under My island.';
+    for (const id of ['h-members', 'h-compose', 'h-messages']) $(id).hidden = !open;
+    $('h-privacy').textContent = open ? '' : 'Open your island or visit another to chat.';
     const members = [...players].sort((a, b) => a.id.localeCompare(b.id));
     const key = JSON.stringify([hosting, members.map(p => [p.id, p.name, this.muted.has(p.id), p.busy?.working, p.busy?.total])]);
     if (this.memberKey !== key) {
       this.memberKey = key;
-      $('h-count').textContent = players.length + (players.length === 1 ? ' traveler here' : ' travelers here');
+      $('h-count').textContent = players.length + ' here';
       $('h-players').replaceChildren(...members.map(player => {
         const item = node('li');
         const role = player.id === this.id ? ' (you)' : player.id === island.id && !commons ? ' (host)' : '';
@@ -590,7 +756,7 @@ export class Harbor {
           busy.className = 'busy';
           who.append(busy);
         }
-        item.append(who);
+        item.append(portrait(player.avatar), who);
         if (player.id !== this.id && player.busy) {
           const view = button('View town', () => this.viewTown(player.id));
           view.setAttribute('aria-label', 'View ' + player.name + '’s town');
@@ -602,6 +768,7 @@ export class Harbor {
             if (muted) this.muted.delete(player.id);
             else this.muted.add(player.id);
             this.chat();
+            this.renderMatch();
           }));
           // Blocking is server-side: never matched again for 24 hours, and repeated blocks mute a player.
           const block = button('Block', () => this.block(player));
@@ -623,22 +790,11 @@ export class Harbor {
       }));
     }
     const visible = messages.filter(m => !this.muted.has(m.player_id));
-    const messageKey = JSON.stringify(visible.map(m => m.id));
-    if (messageKey === this.messageKey) return;
+    const messageKey = JSON.stringify([island.id, visible.map(m => m.id)]);
+    if (messageKey === this.messageKey && !changed) return;
     this.messageKey = messageKey;
-    const list = $('h-messages');
-    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-    const rows = visible.map(message => {
-      const row = node('li');
-      const author = message.player_id === this.id ? 'You' : message.name;
-      const name = node('strong', author);
-      if (message.player_id === this.id) name.className = 'mine';
-      else if (message.player_id === island.id && !commons) name.append(node('small', ' Host'));
-      row.append(name, ' ', message.body);
-      return row;
-    });
-    list.replaceChildren(...(rows.length ? rows : [node('li', 'No messages yet. Send a wave to say hello.')]));
-    if (atEnd) list.scrollTop = list.scrollHeight;
+    if (changed) $('h-messages').replaceChildren();
+    renderThread($('h-messages'), visible, this.id, players, commons ? null : island.id, changed);
   }
 
   // Draw the room (or a town being viewed) without disturbing local agents.
@@ -753,6 +909,7 @@ export class Harbor {
     const fresh = match?.state === 'matched' && (before?.state !== 'matched' || before.room !== match.room);
     if (fresh) {
       $('h-pair-message').value = '';
+      updateComposer($('h-pair-message'));
       if (this.panel.hidden || this.current !== 'match') {
         this.pairUnread = true;
         this.notice('You’re matched with ' + match.partner?.name + '. Open the harbor’s 1:1 tab to chat.');
@@ -772,15 +929,17 @@ export class Harbor {
     const match = this.match;
     const state = match?.state ?? 'idle';
     const partner = match?.partner;
-    $('h-partner-art').src = '/assets/heroes/' + (Object.hasOwn(HEROES, partner?.avatar) ? partner.avatar : 'captain') + '.webp';
+    const src = '/assets/heroes/' + (Object.hasOwn(HEROES, partner?.avatar) ? partner.avatar : 'captain') + '.webp';
+    if ($('h-partner-art').getAttribute('src') !== src) $('h-partner-art').src = src;
     $('h-partner-name').textContent = state === 'matched' && partner ? partner.name : 'One-to-one chat';
     $('h-pair-state').textContent = {
-      idle: 'Get paired with another builder at random.',
+      idle: '',
       waiting: 'Looking for someone to chat with…',
-      matched: 'Connected. Skip whenever you like.',
+      matched: '',
       partner_left: (partner?.name || 'Your partner') + ' left. Find someone new?',
     }[state];
     const live = state === 'matched';
+    $('h-match').dataset.state = state;
     $('h-partner-busy').textContent = live ? busyText(partner?.busy) : '';
     $('h-partner-town').hidden = !live || !partner?.busy;
     $('h-pair-compose').hidden = !live;
@@ -795,24 +954,19 @@ export class Harbor {
     if (key === this.pairKey) return;
     this.pairKey = key;
     const list = $('h-pair-messages');
-    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
-    const rows = visible.map(message => {
-      const row = node('li');
-      const mine = message.player_id === this.id;
-      const name = node('strong', mine ? 'You' : message.name);
-      if (mine) name.className = 'mine';
-      row.append(name, ' ', message.body);
-      return row;
-    });
-    list.replaceChildren(...(rows.length ? rows : [node('li', 'Say hello. Ask what they’re building.')]));
-    if (atEnd) list.scrollTop = list.scrollHeight;
+    const reset = this.threadRoom !== match?.room;
+    if (reset) list.replaceChildren();
+    this.threadRoom = match?.room;
+    renderThread(list, visible, this.id, [partner], null, reset);
   }
 
   send(text, emote = false) {
+    if (!text.trim()) return;
     const room = this.room?.island.id;
     this.run(async () => {
       await this.client.say(text);
       if (room === this.room?.island.id && !emote && $('h-message').value === text) $('h-message').value = '';
+      updateComposer($('h-message'));
     });
   }
 }

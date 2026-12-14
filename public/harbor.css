@@ -1,4 +1,4 @@
-/* A dockside ledger, anchored to the map controls. */
+/* Harbor drawer and village controls */
 #harbor [hidden], #harbor[hidden], #voyage[hidden] { display: none !important; }
 #harbor-notice:empty,
 #harbor p:empty, body.visiting :is(#roster,#panel,#chronicle,#tooltip,#session-select) { display: none; }
@@ -11,37 +11,70 @@
 }
 #z-harbor.unread::before { background: var(--gold); }
 #harbor {
+  --sea: #8fe1d7;
+  --muted: #b6c0c9;
+  --edge: #ffffff1f;
+  --panel: #151c26;
   position: fixed; z-index: 16; bottom: 82px; right: 16px;
-  width: min(392px, calc(100vw - 32px)); max-height: calc(100dvh - 100px);
-  overflow: hidden; display: flex; flex-direction: column; color: var(--ink);
-  line-height: 1.42; font-size: 14px; overflow-wrap: anywhere;
+  width: min(410px, calc(100vw - 32px)); max-height: calc(100dvh - 100px);
+  overflow: hidden; display: flex; flex-direction: column; color: #faf6ed;
+  font: 600 14px/1.45 var(--body); overflow-wrap: anywhere;
+  background: var(--panel); border-radius: 18px; border: 1px solid #695c48;
+  box-shadow: 0 16px 48px #04091270, 0 3px 10px #04091240;
 }
+#harbor.glass::before, #harbor.glass::after { content: none; }
 #harbor > header {
-  flex: none; position: relative; display: flex; align-items: center; gap: 12px;
-  min-height: 88px; padding: 12px 14px 12px 107px; overflow: hidden;
-  background:
-    repeating-radial-gradient(circle at 13% 60%,transparent 0 21px,#ffefbb20 22px,transparent 23px 32px),
-    linear-gradient(105deg,#28637b 0%,#1a3f4c 35%,#18202c 95%);
-  border-bottom: 1px solid var(--line);
+  flex: none; position: relative; display: flex; align-items: center; gap: 8px;
+  padding: 14px 16px 10px; background: var(--panel);
 }
-#harbor > header img {
-  position: absolute; left: 10px; bottom: -7px; object-fit: contain; object-position: bottom;
-  filter: drop-shadow(2px 3px 5px #0b131a88);
+#harbor > header > img, #h-partner img, #h-players img, .h-thread li:not(.h-empty) > img {
+  width: 44px; height: 44px; flex: none; border-radius: 50%; object-fit: cover;
+  object-position: center 14%; background: #344451; border: 1px solid #ffe2a462;
 }
-#harbor header div { flex: 1; }
-#harbor h2, #harbor h3 { font: 700 18px/1.35 var(--display); color: var(--gold-hi); margin: 0; }
-#harbor h2 { font-size: 21px; }
-#harbor p { margin: 6px 0 0; color: var(--ink-2); }
-#harbor #harbor-status { font-size: 13px; font-weight: 700; color: #c3e9ef; margin: 3px 0 0; }
+#harbor > header > img { margin-right: 4px; }
+#harbor > header > div:first-of-type { min-width: 0; flex: 1; }
+#harbor h2, #harbor h3 { margin: 0; color: var(--gold-hi); font: 700 18px/1.35 var(--display); }
+#harbor h2 { font-size: 20px; }
+#harbor p { margin: 6px 0 0; color: var(--muted); }
+#harbor #harbor-status { font-size: 13px; color: #c4d8e1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#harbor .icon-btn {
+  flex: none; width: 38px; height: 38px; border: 0; border-radius: 50%;
+  color: #d6e1e4; background: transparent;
+}
+#harbor .icon-btn:hover, #harbor .icon-btn[aria-expanded="true"] { background: #ffffff16; color: white; }
+#harbor .icon-btn svg, #h-members svg {
+  width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-linejoin: round; stroke-linecap: round; stroke-width: 1.8;
+}
+#harbor :focus-visible { outline: 2px solid var(--gold-hi); outline-offset: -2px; }
+#harbor button { white-space: nowrap; }
+#harbor .btn, #harbor .text-btn {
+  border-radius: 9px; font: 800 14px/1.25 var(--body); letter-spacing: 0; text-transform: none;
+  min-height: 42px; justify-content: center; padding: 9px 14px;
+}
+#harbor .btn:not(.gold), #harbor .text-btn { color: #f4e4c6; background: #ffffff08; border: 1px solid #ffffff32; }
+#harbor .btn:not(.gold):hover, #harbor .text-btn:hover { background: #ffffff18; }
+#harbor .btn.gold { color: #271d0b; background: #f1c674; border: 1px solid #ffdc99; box-shadow: none; }
+#harbor .btn.gold::after { content: none; }
+#harbor .h-pop {
+  position: absolute; z-index: 4; padding: 6px; background: #202c39; color: #f5efe3;
+  border: 1px solid #ffffff24; border-radius: 12px; box-shadow: 0 12px 34px #0007;
+}
+#harbor #h-menu { top: calc(100% - 6px); right: 48px; width: 178px; display: grid; }
+#harbor #h-identity { padding: 8px 14px; margin: 0; font-size: 13px; }
+#harbor #h-menu button { text-align: left; padding-inline: 14px; color: inherit; }
+#harbor #h-menu #h-out { color: #ffbfb1; }
 #harbor #harbor-info, #harbor #harbor-error { padding: 10px 18px; margin: 0; border-bottom: 1px solid var(--line-soft); }
 #harbor #harbor-info { color: #ace8cd; }
 #harbor #harbor-error { color: #ffaca0; }
 #harbor #harbor-pages { overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 20px; }
-#harbor :is(nav,footer,.h-row,#h-compose), #voyage { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
-#harbor :is(nav,footer) { padding: 5px 12px; }
-#harbor nav { border-bottom: 1px solid var(--line-soft); }
-#harbor nav button { flex: 1; }
-#harbor footer { border-top: 1px solid var(--line-soft); }
+#harbor :is(nav,.h-row), #voyage { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+#harbor nav { flex: none; padding: 0 14px; gap: 4px; }
+#harbor #harbor-tabs button {
+  flex: 1; min-width: 0; min-height: 38px; padding-inline: 0; color: var(--muted);
+  position: relative; border: none; border-radius: 10px; background: transparent;
+}
+#harbor #harbor-tabs button:hover { color: #fff; }
+#harbor #harbor-tabs [aria-pressed="true"] { background: #ffffff0e; color: var(--gold-hi); }
 #harbor button:not(.btn,.text-btn,.icon-btn), #harbor-project {
   font: 700 14px var(--body); background: transparent; border: 1px solid transparent;
   cursor: pointer; color: var(--gold-hi); padding: 6px 8px; min-height: 38px; border-radius: 5px;
@@ -55,6 +88,7 @@
 #harbor .h-note { font-size: 13px; margin-top: 12px; }
 #harbor fieldset { margin: 14px 0 0; padding: 0; border: none; min-width: 0; }
 #harbor label, #harbor legend { display: block; font-weight: 700; margin: 12px 0 0; font-size: 13px; }
+#harbor #h-login > label:first-child { margin-top: 0; }
 #harbor legend { color: var(--gold-hi); padding: 0; }
 #h-profile > label:first-child { margin: 0; }
 #harbor input:not([type="checkbox"],[type="radio"]) {
@@ -80,19 +114,11 @@
 #h-list li > div { display: grid; flex: 1; }
 #h-list li img { width: 46px; height: 62px; object-fit: contain; }
 #h-list small { color: var(--ink-2); font-size: 13px; }
-#h-list strong, #h-messages strong { color: var(--gold-hi); }
-#h-messages .mine { color: #95e8c7; }
-#h-messages small { color: #afdff9; }
-#harbor #h-link { color: #b0e9f8; text-decoration: underline; display: inline-block; margin-top: 7px; }
-#h-members { margin-top: 10px; }
-#h-members summary { color: #b0e9f8; cursor: pointer; padding: 6px 0; }
-#harbor #h-messages { border-block: 1px solid var(--line-soft); max-height: min(30dvh,240px); overflow-y: auto; margin: 8px 0 12px; padding: 8px 0; }
-#h-messages li { padding: 5px 0; unicode-bidi: plaintext; }
-#harbor #h-compose #h-message { margin: 0; flex: 1; }
-#h-compose button { flex: none; white-space: nowrap; }
+#h-list strong { color: var(--gold-hi); }
+#harbor #h-link { color: var(--sea); text-decoration: underline; }
 #harbor[aria-busy="true"] { cursor: progress; }
 #harbor[aria-busy="true"] .btn { opacity: .65; cursor: progress; }
-#h-emotes { margin-top: 6px; }
+
 #voyage { position: fixed; left: 16px; top: 96px; z-index: 12; padding: 6px; max-width: calc(100vw - 32px); }
 #harbor-project { display: grid; text-align: left; min-width: 0; }
 #harbor-project span { color: var(--ink-2); font-size: 12px; }
@@ -147,9 +173,6 @@
 @media (min-width: 541px) and (max-width: 620px) { #zoom { flex-direction: column; } }
 @media (max-height: 500px) {
   #harbor { bottom: 6px; max-height: calc(100dvh - 12px); }
-  #harbor > header { min-height: 54px; padding-block: 4px; padding-left: 16px; }
-  #harbor header img { display: none; }
-  #harbor :is(nav,footer) { padding-block: 0; }
 }
 
 /* Guest chat is the one-click path; accounts (for hosting) sit behind a disclosure. */
@@ -169,19 +192,137 @@ body.web :is(#roster, .stats, #session-select, #panel, #chronicle, #toasts, #h-l
 #h-commons > div, #h-pair-cta > div { display: grid; }
 #h-commons strong, #h-pair-cta strong { color: var(--gold-hi); }
 #h-commons small, #h-pair-cta small { color: var(--ink-2); font-size: 13px; }
-#h-partner { display: flex; gap: 12px; align-items: center; }
-#h-partner img { width: 52px; height: 68px; object-fit: contain; }
-#h-partner h3 { margin: 0; }
-#h-pair-state { margin: 2px 0 0; color: var(--ink-2); }
-#h-pair-messages { list-style: none; margin: 10px 0; padding: 0; max-height: 300px; overflow-y: auto; }
-#h-pair-messages li { padding: 4px 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
-#h-pair-messages strong { color: var(--gold-hi); }
-#h-pair-messages strong.mine { color: #86e5c2; }
-#h-pair-compose { display: flex; gap: 8px; align-items: center; }
-#harbor #h-pair-compose #h-pair-message { margin: 0; flex: 1; }
-#h-pair-compose button { flex: none; }
-#h-pair-actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
-#h-players li button.kick { color: #ffb4a8; }
-#h-partner-busy, #h-players small.busy { color: #b0e9f8; font-size: 13px; margin: 2px 0 0; }
-#h-players li strong + small.busy { margin-left: 6px; }
-#h-partner > div { flex: 1; }
+/* Messages have their own scroll area. Both composers stay in reach. */
+#harbor:is([data-page="chat"],[data-page="match"]) { height: 648px; }
+#harbor:is([data-page="chat"],[data-page="match"]) #harbor-pages {
+  flex: 1; min-height: 0; padding: 0; display: flex; flex-direction: column;
+}
+#h-chat, #h-match { display: flex; flex: 1 0 auto; flex-direction: column; height: 100%; padding: 0 16px 16px; }
+#harbor :is(#h-chat,#h-match) h3 { font: 800 17px/1.25 var(--body); color: #fffbf2; }
+.h-room-head, #h-partner { flex: none; display: flex; align-items: center; gap: 10px; padding-top: 12px; }
+.h-room-head { position: relative; justify-content: space-between; }
+#h-members summary {
+  margin: 0; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  min-height: 34px; padding: 4px 8px; border-radius: 8px; color: var(--sea); font-size: 13px;
+}
+#h-members summary::before { content: none; }
+#h-members summary::-webkit-details-marker { display: none; }
+#h-members[open] summary::after { transform: translateY(2px) rotate(225deg); }
+#h-members summary:hover, #h-members[open] summary { background: #8fe1d713; }
+#h-members summary::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg); }
+#h-members svg { width: 17px; height: 17px; }
+#harbor #h-players { top: 100%; right: 0; width: 100%; max-height: min(300px,42dvh); overflow-y: auto; padding: 4px 12px; }
+#harbor #h-players li { flex-wrap: wrap; justify-content: flex-start; gap: 4px 8px; padding-block: 12px; }
+#h-players li:last-child { border: none; }
+#h-players img { width: 34px; height: 34px; }
+#h-players li > div { flex: 1 1 75%; }
+#h-players small { display: block; color: var(--sea); }
+#harbor #h-players button { min-height: 34px; padding: 4px 7px; font-size: 13px; }
+#harbor #h-players .kick, #harbor #h-pair-block { color: #ffbfb1; }
+.h-project { max-height: 92px; overflow: auto; flex: none; }
+#harbor #h-intro { margin: 0 0 6px; }
+#harbor #h-privacy { margin: 0; padding-bottom: 12px; }
+.h-thread { flex: 1 0 108px; min-height: 0; position: relative; }
+#harbor .h-thread ol {
+  position: absolute; inset: 0 -8px; padding: 16px 8px;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scrollbar-color: #ffffff38 transparent; overflow-anchor: none; user-select: text;
+}
+.h-thread li { display: flex; gap: 9px; align-items: flex-start; }
+.h-thread li + li { margin-top: 12px; }
+.h-thread li.mine { flex-direction: row-reverse; }
+.h-thread li.followup { margin-top: 0; }
+.h-thread li.followup > img { visibility: hidden; }
+.followup .h-meta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.h-thread li > div { min-width: 0; max-width: 82%; }
+.h-thread li:not(.h-empty) > img { width: 32px; height: 32px; border-color: var(--edge); }
+.h-meta { display: flex; gap: 8px; align-items: baseline; color: var(--gold-hi); font-size: 13px; font-weight: 800; }
+.h-meta time, .h-meta small { color: var(--muted); font-weight: 600; font-size: 12px; white-space: nowrap; }
+.h-meta time { opacity: 0; }
+.h-thread li:hover time, .h-thread ol:focus-visible time { opacity: 1; }
+.h-thread li > div > span {
+  display: block; margin-top: 4px; padding: 9px 13px; border-radius: 4px 15px 15px;
+  background: #283340; color: #fff; font-size: 15px; font-weight: 500; line-height: 1.45;
+}
+.h-thread .mine > div > span { background: #20515c; border-radius: 15px 4px 15px 15px; }
+#harbor .h-thread .h-jump {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px;
+  min-height: 36px; padding-inline: 16px; border-radius: 20px; background: #f4d493; color: #241b0b; box-shadow: 0 4px 15px #0006;
+}
+.h-thread .h-empty { min-height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: 4px; color: var(--muted); text-align: center; }
+.h-empty img { width: 56px; height: 56px; margin-bottom: 6px; object-fit: contain; }
+.h-empty strong { font-size: 16px; color: #fff6e6; }
+#harbor .h-compose {
+  display: flex; flex: none; gap: 4px; padding: 6px; border-radius: 16px; position: relative;
+  align-items: center; background: #0e151f; border: 1px solid #45505e;
+}
+#harbor .h-compose:focus-within { border-color: var(--sea); box-shadow: 0 0 0 2px #8fe1d71c; }
+#harbor .h-compose :is(#h-message,#h-pair-message) {
+  flex: 1; margin: 0; background: transparent; padding: 8px 4px; border: none;
+  min-width: 0; resize: none; min-height: 38px; max-height: 84px; box-shadow: none; scrollbar-width: thin;
+  font: 500 16px/1.4 var(--body); outline: none; color: white;
+}
+#harbor .h-compose #h-pair-message { padding-left: 10px; }
+#harbor .h-compose textarea::placeholder { color: #a6b0be; }
+#harbor .h-counter { color: var(--gold-hi); padding-right: 4px; }
+#harbor .icon-btn.h-send { background: #f1c674; color: #231b0f; }
+#harbor .h-send svg { stroke-width: 2.5; }
+#harbor .h-send:enabled:hover { background: #ffdc99; }
+#harbor .h-send:disabled { background: #263443; color: #a0afbf; cursor: default; transform: none; }
+#harbor .h-send:focus-visible { outline-color: #231b0f; outline-offset: -4px; }
+#harbor #h-emotes { display: flex; gap: 2px; flex-wrap: wrap; left: 0; bottom: calc(100% + 8px); }
+#h-partner { padding-bottom: 4px; }
+#h-partner > div { flex: 1; min-width: 0; }
+#h-match[data-state="matched"] #h-partner-art { width: 36px; height: 36px; }
+#harbor #h-partner p { font-size: 13px; margin: 2px 0 0; }
+#harbor #h-partner-busy { color: var(--sea); }
+#harbor #h-partner-town { min-height: 36px; font-size: 13px; padding: 7px 10px; }
+#h-pair-actions { padding-top: 10px; }
+#harbor #h-pair-actions button { flex: 1; padding-inline: 8px; }
+#harbor #h-match[data-state="matched"] #h-pair-actions button {
+  min-height: 36px; background: transparent; border-color: transparent; color: var(--muted); font-size: 13px;
+}
+#harbor #h-match[data-state="matched"] #h-pair-actions button:hover { background: #ffffff10; color: white; }
+#harbor #h-match[data-state="matched"] #h-pair-actions #h-pair-block { color: #ffbfb1; }
+#h-match[data-state="matched"] .h-note { display: none; }
+#harbor #h-match .h-note { text-align: center; margin-top: 4px; font-size: 12px; }
+#h-match:is([data-state="idle"],[data-state="waiting"]) { justify-content: center; }
+#h-match:is([data-state="idle"],[data-state="waiting"]) #h-partner { flex-direction: column; text-align: center; border: none; padding-bottom: 16px; }
+#h-match:is([data-state="idle"],[data-state="waiting"]) #h-partner-art { width: 86px; height: 86px; }
+#h-match .h-thread:has(ol[hidden]), #h-chat .h-thread:has(ol[hidden]) { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #harbor .h-pop, .h-thread li:last-child { animation: harbor-reveal .16s ease-out; }
+  @keyframes harbor-reveal { from { opacity: .4; transform: translateY(4px); } }
+}
+@media (max-width: 430px) {
+  #h-chat, #h-match { padding-inline: 12px; padding-bottom: 12px; }
+  #harbor #harbor-tabs { padding-inline: 8px; gap: 2px; }
+  #harbor > header { padding: 10px 12px; gap: 4px; }
+  #harbor :is(#h-commons,#h-pair-cta) { flex-wrap: wrap; }
+  #harbor :is(#h-commons,#h-pair-cta) button { flex: 1; }
+}
+@media (max-height: 610px) {
+  #harbor > header { padding: 4px 12px; }
+  #harbor > header > img, #harbor #harbor-status { display: none; }
+  #harbor #harbor-tabs button { min-height: 36px; }
+  #h-partner, .h-room-head { padding-top: 4px; }
+  #harbor #h-privacy { padding-bottom: 6px; }
+  #harbor #h-match .h-note { margin-top: 4px; }
+}
+
+#harbor[data-keyboard] {
+  bottom: calc(var(--inset) + 6px);
+  max-height: calc(var(--available) - 12px);
+}
+#harbor #h-chat, #harbor #h-match { container: thread / size; }
+@container thread (height < 335px) {
+  #harbor .h-thread { flex-basis: 70px; }
+  #harbor .h-thread ol { padding-block: 8px; }
+  #harbor #h-partner { padding-block: 6px; }
+  #harbor #h-partner p { margin: 0; }
+  #harbor #h-match[data-state="matched"] #h-pair-state { display: none; }
+  #harbor #h-match[data-state="matched"] #h-pair-actions { padding-top: 2px; }
+  #harbor .h-compose :is(#h-message,#h-pair-message) { max-height: 48px; }
+  #harbor #h-match .h-note { margin-top: 0; }
+  #harbor #h-players { max-height: 55cqh; }
+}
