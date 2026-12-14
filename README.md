@@ -27,6 +27,18 @@ Organisations that restrict hook URLs with `allowedHttpHookUrls` need to allow `
 
 To try it without Claude Code, run `npx swarm-village simulate 12 --loop` in a second terminal while the village is running.
 
+## Other coding agents
+
+Swarm Village shows **Codex CLI** sessions, tool use and subagents. Whispers are not delivered to Codex agents.
+
+1. Run `npx swarm-village install --agent codex`. It writes to `$CODEX_HOME/hooks.json` (default `~/.codex/hooks.json`).
+2. In Codex, run `/hooks` and review and trust the Swarm Village hooks once. In the desktop app, use **Settings > Hooks**. Repeat this step if the hooks change, including after a port change or a package move.
+3. Start a new Codex session and open <http://127.0.0.1:4747>. The session starts the village in the background unless you set `SWARM_VILLAGE_NO_START=1`.
+
+Run `npx swarm-village uninstall --agent codex` to remove only the Swarm Village hooks.
+
+Support for GitHub Copilot CLI, Gemini CLI and Cursor/Grok Build is planned.
+
 ## Exploring the island
 
 - Choose **Coast** (the waves) to follow the lake over the waterfall and watch the dolphins jump. **Village** (the castle) returns to the fountain. Drag to pan, use the wheel or **+** and **−** to zoom, or use the four corners to fit the island.
@@ -37,7 +49,7 @@ Light and weather preferences stay in this browser. The moving water, dolphin ju
 
 ## Sail with other builders
 
-1. Connect this checkout to a [Supabase Cloud project](supabase/README.md). Each player runs their own copy with the same project URL and publishable key. Keep the local hook server bound to loopback.
+1. Set `SWARM_RELAY_URL` to the multiplayer relay's `https://` origin (see [relay/](relay/CONTRACT.md)), then restart the village. Players who use the same relay can find each other. Your page only talks to your own local server, which forwards multiplayer calls to the relay. No Supabase URL or key reaches your browser. Keep the local hook server bound to loopback.
 2. Choose **Harbor** (the sailboat) or click the boat by the docks. Create an account, confirm the email if prompted, then sign in and pick a name and hero. You can visit other players while keeping your island private.
 3. In **My island**, choose **Open my island to signed-in players** to appear on the chart. Optionally add a title, short description and HTTPS showcase link. Other players can see these details while you are hosting.
 4. To share progress, separately enable **Show live guild construction** for the selected session. Visitors see up to 16 guilds in three visual stages (starting, working and finished). Agent instructions, tool output, code, results, identities and filesystem paths stay local. Switching sessions clears the shared scene until you return or select a new session to share.
@@ -48,23 +60,20 @@ The client checks for activity about every two seconds. Discovery refreshes ever
 
 ## Public web version
 
-The public harbor is a static copy of the village that anyone can open from a link to chat with other builders, for example while their subagents run. It talks only to your Supabase project. Agent activity stays on each builder's computer: the public site has no hook server, never opens a WebSocket, never calls `/api/*`, and its Content Security Policy only allows connections to the Supabase origin (no `ws:` and no `localhost`). Visitors see the island, the harbor and chat; the roster, sessions, agent stats and live guild construction are hidden.
+The public harbor is a static copy of the village that anyone can open from a link to chat with other builders, for example while their subagents run. It talks only to the relay, a Cloudflare Worker that holds the Supabase settings and forwards a fixed set of sign-in calls and database functions ([relay/CONTRACT.md](relay/CONTRACT.md)). The page never receives a Supabase URL or key. Agent activity stays on each builder's computer: the public site has no hook server, never opens a WebSocket, never calls `/api/*`, and its Content Security Policy only allows connections to its own origin and the relay (no `ws:` and no `localhost`). Visitors see the island, the harbor and chat; the roster, sessions, agent stats and live guild construction are hidden.
 
 ### Build
 
 ```sh
-SWARM_SUPABASE_URL=https://<project-ref>.supabase.co \
-SWARM_SUPABASE_PUBLISHABLE_KEY=sb_publishable_... \
-npm run build:web
+SWARM_RELAY_URL=https://<relay origin> npm run build:web
 ```
 
-This writes `dist-web/` (static files, `/vendor/pixi.mjs`, `/vendor/supabase.js`, `/config.json` and a `_headers` file) and updates `vercel.json` in the repository root. Without the variables the build reads `supabase/.temp/village-client.json`. It fails if the settings are missing or invalid, and refuses anything except a `sb_publishable_…` key. `config.json` contains only `mode`, `url`, `key` and, if set, `captchaSiteKey`.
+This writes `dist-web/` (static files, `/vendor/pixi.mjs`, `/config.json` and a `_headers` file) and updates `vercel.json` in the repository root. Without the variable the build uses `DEFAULT_RELAY_URL` from `server/multiplayer-config.mjs`, and fails if neither is set or the value isn't a bare `https://` origin. `config.json` contains only `mode`, `relay` and, if set, `captchaSiteKey`. The relay must list the public site's origin in its `ALLOWED_ORIGINS`.
 
 | Variable | Purpose |
 | --- | --- |
-| `SWARM_SUPABASE_URL` | Project origin, `https://<project-ref>.supabase.co` |
-| `SWARM_SUPABASE_PUBLISHABLE_KEY` | The project's publishable browser key |
-| `SWARM_CAPTCHA_SITE_KEY` | Optional Cloudflare Turnstile site key. Adds the widget to guest chat, sign-in and sign-up, and allows `challenges.cloudflare.com` in the policy |
+| `SWARM_RELAY_URL` | Relay origin, such as `https://relay.example.com` (no path) |
+| `SWARM_CAPTCHA_SITE_KEY` | Optional Cloudflare Turnstile site key. Adds the widget to guest chat, sign-in and sign-up, and allows `challenges.cloudflare.com` in the policy's `script-src` and `frame-src` |
 
 The security headers are the same everywhere: a strict CSP (`'unsafe-eval'` is kept only because PixiJS compiles shader code at runtime), HSTS, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, a `Permissions-Policy` that denies camera, microphone and geolocation, and `Cross-Origin-Opener-Policy: same-origin`.
 
@@ -72,14 +81,16 @@ The security headers are the same everywhere: a strict CSP (`'unsafe-eval'` is k
 
 The site must be served from the root of its domain.
 
-- **Vercel:** import the repository. `vercel.json` sets the build command, the `dist-web` output and the headers. Set the variables above in the project settings. Vercel reads `vercel.json` before building, so run `npm run build:web` locally with the same settings and commit `vercel.json` whenever the Supabase project or captcha key changes; a build on Vercel with a stale `vercel.json` fails instead of serving the wrong policy.
+- **Vercel:** import the repository. `vercel.json` sets the build command, the `dist-web` output and the headers. Set the variables above in the project settings. Vercel reads `vercel.json` before building, so run `npm run build:web` locally with the same settings and commit `vercel.json` whenever the relay origin or captcha key changes; a build on Vercel with a stale `vercel.json` fails instead of serving the wrong policy.
 - **Netlify / Cloudflare Pages:** build command `npm run build:web`, publish directory `dist-web`, and the same variables. Both apply `dist-web/_headers`.
 
-### Supabase dashboard
+### Relay and Supabase dashboard
 
-1. **Authentication → URL Configuration:** set **Site URL** to the public domain (`https://harbor.example.com`) and add it to **Redirect URLs**, so confirmation emails return to the public site.
-2. **Authentication → Providers → Email:** keep **Confirm email** on.
-3. **Authentication → Attack Protection:** enable **CAPTCHA protection** with Cloudflare Turnstile, using the secret key of the same Turnstile widget whose site key is in `SWARM_CAPTCHA_SITE_KEY`. Add your public domain to the widget's hostnames. Once CAPTCHA is required, local villages need the key too: set `SWARM_CAPTCHA_SITE_KEY` for the local server and add `localhost` and `127.0.0.1` to the widget's hostnames.
+Order matters: the old publishable key was shipped to browsers (and is in git history), so it must be dead before Supabase stops checking CAPTCHA. Full steps: [relay/README.md](relay/README.md).
+
+1. Deploy the relay (`relay/`) with a **new** publishable key (Project Settings → API Keys), then delete the old key. Give it the project URL and publishable key as Worker secrets, `ALLOWED_ORIGINS` set to the public domain, and `TURNSTILE_SECRET` from the same Turnstile widget whose site key is in `SWARM_CAPTCHA_SITE_KEY`. Add your public domain, `localhost` and `127.0.0.1` to the widget's hostnames (local villages that use the relay need `SWARM_CAPTCHA_SITE_KEY` too).
+2. **Only after the old key is deleted**, Supabase → Authentication → Attack Protection: turn Supabase's own CAPTCHA protection **off**, and raise the per-IP auth rate limits (all traffic now comes from Cloudflare). The relay verifies Turnstile tokens, and a token can be used only once.
+3. **Authentication → URL Configuration:** set **Site URL** to the public domain (`https://harbor.example.com`) and add it to **Redirect URLs**, so confirmation emails return to the public site. Keep **Confirm email** on.
 4. Allow anonymous sign-ins if you want guest chat without an account.
 
 ### Invite links
@@ -110,9 +121,9 @@ Claude Code [hooks](https://code.claude.com/docs/en/hooks) of type `http` send e
 - The server listens on `127.0.0.1` only.
 - It rejects requests from other websites by checking `Origin`, `Sec-Fetch-Site` and `Host`. A page you visit cannot read your agents' prompts or whisper into them, and DNS rebinding is blocked.
 - Agent data is kept in memory only. The server stores hero choices in `~/.swarm-village/prefs.json`. Set `SWARM_VILLAGE_HOME` to use another folder. The browser saves only the light and weather modes in local storage.
-- Opening Harbor can restore a Supabase session from this tab. Multiplayer sends your sign-in information to the configured project. A visit shares your player ID, name, hero and map position with others on that island. Display names are not unique.
+- Opening Harbor can restore a multiplayer session (kept for this tab in `sessionStorage`, or shared by all tabs in `localStorage` for a guest). Sign-in information goes to the relay, which passes it to the Supabase project. A visit shares your player ID, name, hero and map position with others on that island. Display names are not unique.
 - Island chat is visible to everyone currently in the room. Never paste credentials or private work. Read [what the server retains](supabase/README.md) before sharing.
-- Multiplayer uses a publishable browser key. Server-only keys are rejected. The game loads fonts from Google Fonts.
+- No Supabase key reaches any browser. The local page's Content Security Policy allows connections only to the local server itself; its `/relay` proxy accepts same-origin JSON posts of at most 8 KiB to a fixed list of endpoints, and forwards only the body and the `content-type` and `authorization` headers, never cookies or agent data. The game loads fonts from Google Fonts.
 - No telemetry.
 - Whispers inject text into your agents' context, so treat the village like any other tool that can steer your agents.
 
@@ -122,10 +133,9 @@ Claude Code [hooks](https://code.claude.com/docs/en/hooks) of type `http` send e
 | --- | --- | --- |
 | `SWARM_VILLAGE_PORT` | `4747` | Server port (the same as `--port`) |
 | `SWARM_VILLAGE_HOME` | `~/.swarm-village` | Where prefs, logs and pid files go |
-| `SWARM_SUPABASE_URL` | unset | Optional project URL, such as `https://<project-ref>.supabase.co` |
-| `SWARM_SUPABASE_PUBLISHABLE_KEY` | unset | Public browser key for the same project |
+| `SWARM_RELAY_URL` | `DEFAULT_RELAY_URL` (unset) | Multiplayer relay origin, `https://` only (`http://127.0.0.1:<port>` is accepted for a relay on this machine). `SWARM_SUPABASE_URL` and `SWARM_SUPABASE_PUBLISHABLE_KEY` are no longer used; the server prints a notice if they are set |
 | `SWARM_PUBLIC_URL` | unset | `https://` address of your public harbor, used for invite links |
-| `SWARM_CAPTCHA_SITE_KEY` | unset | Cloudflare Turnstile site key, if the Supabase project requires CAPTCHA |
+| `SWARM_CAPTCHA_SITE_KEY` | unset | Cloudflare Turnstile site key, if the relay requires CAPTCHA |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Where `install-hooks` finds your user settings |
 
 ## Uninstall

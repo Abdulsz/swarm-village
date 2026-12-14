@@ -10,4 +10,3 @@ export function vendorFile(root, ...parts) {
   }
 }
 export const PIXI_PATH = ['pixi.js', 'dist', 'pixi.mjs'];
-export const SUPABASE_PATH = ['@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js'];

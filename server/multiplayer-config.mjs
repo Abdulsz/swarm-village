@@ -1,26 +1,45 @@
-import fs from 'node:fs';
+// Multiplayer settings for the local server and the public build.
+// No Supabase URL or key reaches any client: every browser call goes to the relay
+// (relay/CONTRACT.md), which holds those secrets. The local page reaches the relay
+// only through this server's /relay proxy; the public site calls the relay origin.
 
-// Only a Supabase Cloud origin and browser-safe publishable key may reach the UI.
-export function multiplayerConfig(file, env = process.env) {
-  let url = env.SWARM_SUPABASE_URL, key = env.SWARM_SUPABASE_PUBLISHABLE_KEY;
-  if (url === undefined && key === undefined) {
-    try { ({ url, key } = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))); }
-    catch { return null; }
+// Filled in once the relay is deployed; used when SWARM_RELAY_URL is unset.
+export const DEFAULT_RELAY_URL = null;
+
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+// The relay's origin, or null when multiplayer is off. Only an https origin is accepted: no path,
+// query, fragment or credentials. allowLoopback also accepts http://127.0.0.1:<port> (and
+// localhost) for developing against a relay on this machine; the public build never allows it.
+export function relayUrl(env = process.env, { allowLoopback = false } = {}) {
+  const value = env.SWARM_RELAY_URL;
+  if (value === undefined || value === '') return DEFAULT_RELAY_URL;
+  let parsed; try { parsed = new URL(value); } catch { parsed = null; }
+  const loopback = allowLoopback && parsed?.protocol === 'http:' && LOOPBACK.has(parsed.hostname);
+  if (!parsed || (parsed.protocol !== 'https:' && !loopback) || parsed.username || parsed.password ||
+      /[\s\\]/.test(value) || value.replace(/\/$/, '') !== parsed.origin) {
+    throw new Error('SWARM_RELAY_URL must be the relay origin, such as https://relay.example.com, without a path or credentials.');
   }
-  if (typeof url !== 'string' || !/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)) return null;
-  if (typeof key !== 'string' || !/^sb_publishable_[a-zA-Z0-9_-]{20,150}$/.test(key)) return null;
-  return { url, key };
+  return parsed.origin;
 }
 
+// Earlier versions gave browsers a Supabase URL and publishable key. Those settings are ignored now.
+export function legacySupabaseNotice(env = process.env) {
+  if (!env.SWARM_SUPABASE_URL && !env.SWARM_SUPABASE_PUBLISHABLE_KEY) return null;
+  return 'SWARM_SUPABASE_URL and SWARM_SUPABASE_PUBLISHABLE_KEY are no longer used: clients never receive a Supabase key. ' +
+    'Set SWARM_RELAY_URL to the relay origin instead (see relay/CONTRACT.md), and unset the old variables.';
+}
+
+// The local page connects only to this server: its own origin (including the /relay proxy) and the
+// loopback WebSocket. No remote origin is allowed at all.
 export function contentPolicy(port, config) {
-  const remote = config ? ' ' + config.url : '';
-  // The local page may show the same Turnstile widget when the shared project requires CAPTCHA.
+  // The local page may show the same Turnstile widget when the relay requires CAPTCHA.
   const captcha = config?.captchaSiteKey ? ' ' + TURNSTILE : '';
   return [
     "default-src 'self'", "script-src 'self' 'unsafe-eval'" + captcha,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob:",
-    "connect-src 'self' data: ws://127.0.0.1:" + port + " ws://localhost:" + port + remote + captcha,
+    "connect-src 'self' data: ws://127.0.0.1:" + port + " ws://localhost:" + port,
     ...(captcha ? ['frame-src' + captcha] : []),
     "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'",
     "frame-ancestors 'none'", "form-action 'none'",
@@ -49,16 +68,18 @@ export function publicSiteUrl(env = process.env) {
 
 const TURNSTILE = 'https://challenges.cloudflare.com';
 
-// The public site talks to Supabase only: no ws:, no loopback, so it can never reach a local village.
+// The public site talks to the relay only: no ws:, no loopback, so it can never reach a local village.
 // Pixi compiles shader/uniform sync functions at runtime, hence 'unsafe-eval'.
 export function webContentPolicy(config) {
-  if (!config?.url) throw new Error('webContentPolicy needs a Supabase origin.');
+  if (typeof config?.relay !== 'string' || !/^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(config.relay)) {
+    throw new Error('webContentPolicy needs the relay origin.');
+  }
   const captcha = config.captchaSiteKey ? ' ' + TURNSTILE : '';
   return [
     "default-src 'self'", "script-src 'self' 'unsafe-eval'" + captcha,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com", "img-src 'self' data: blob:",
-    "connect-src 'self' data: " + config.url + captcha,
+    "connect-src 'self' data: " + config.relay,
     "frame-src " + (captcha ? TURNSTILE : "'none'"),
     "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'",
     "frame-ancestors 'none'", "form-action 'none'", "upgrade-insecure-requests",

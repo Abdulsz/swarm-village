@@ -237,7 +237,7 @@ export class Harbor {
       this.status();
       if (!this.client) {
         const config = this.runtime.multiplayer;
-        if (!config || !window.supabase) return this.page('offline');
+        if (!config) return this.page('offline');
         this.client = new Multiplayer(config, {
           onSnapshot: room => this.sync(room),
           onError: () => {
@@ -282,7 +282,7 @@ export class Harbor {
     this.status();
   }
 
-  // Poll quickly only while a conversation is on screen; Supabase bills every call.
+  // Poll quickly only while a conversation is on screen: every call reaches the relay and the database.
   chatting() {
     this.client?.setChatOpen?.(!this.panel.hidden && ['chat', 'match'].includes(this.current));
   }

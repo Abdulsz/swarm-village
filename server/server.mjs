@@ -3,9 +3,11 @@
 // - Keeps a live model of sessions + subagents
 // - Broadcasts changes to the browser over WebSocket (/ws)
 // - Delivers "whispers" (user-added context) to a subagent via the hook reply's additionalContext
-import { multiplayerConfig, contentPolicy, captchaSiteKey, publicSiteUrl } from './multiplayer-config.mjs';
-import { vendorFile, PIXI_PATH, SUPABASE_PATH } from './vendor.mjs';
+import { relayUrl, legacySupabaseNotice, contentPolicy, captchaSiteKey, publicSiteUrl } from './multiplayer-config.mjs';
+import { vendorFile, PIXI_PATH } from './vendor.mjs';
+import crypto from 'node:crypto';
 import http from 'node:http';
+import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -20,10 +22,15 @@ const PREFS_FILE = path.join(DATA, 'prefs.json');
 const LEGACY_PREFS = path.join(ROOT, 'data', 'prefs.json');
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return '0.0.0'; } })();
 const PIXI = vendorFile(ROOT, ...PIXI_PATH);
-const SUPABASE = vendorFile(ROOT, ...SUPABASE_PATH);
-const multiplayer = SUPABASE && multiplayerConfig(path.join(ROOT, 'supabase', '.temp', 'village-client.json'));
+// Multiplayer goes through the relay (relay/CONTRACT.md). The page never learns its address or any
+// Supabase setting: it calls /relay/... here, and this server forwards those calls.
+// An invalid value stops startup rather than silently dropping a feature.
+const RELAY = relayUrl(process.env, { allowLoopback: true });
+const legacy = legacySupabaseNotice();
+if (legacy) console.warn(legacy);
+const multiplayer = RELAY ? { relay: '/relay', relayId: crypto.createHash('sha256').update(RELAY).digest('hex').slice(0, 16) } : null;
 if (multiplayer) {
-  // Both are public values; an invalid one stops startup rather than silently dropping a feature.
+  // Both are public values.
   const captcha = captchaSiteKey(), site = publicSiteUrl();
   if (captcha) multiplayer.captchaSiteKey = captcha;
   if (site) multiplayer.publicUrl = site;
@@ -424,6 +431,77 @@ function trusted(req) {
   return true;
 }
 
+// ---------- relay proxy ----------
+// The page's multiplayer calls, forwarded to the relay. Only fixed endpoints pass, with only the
+// page's JSON body and its content-type and authorization headers. Nothing else from this server
+// (agents, sessions, prompts, cookies) is ever added: multiplayer.js already reduced the body to
+// multiplayer fields.
+const RELAY_AUTH = new Set(['guest', 'password', 'signup', 'refresh', 'logout']);
+const RELAY_RPC = new Set(['village_me', 'village_save', 'village_build', 'village_list', 'village_sync', 'village_say',
+  'village_leave', 'village_kick', 'village_commons', 'village_match', 'village_skip', 'village_unmatch', 'village_block',
+  'village_town_share', 'village_town']);
+const RELAY_BODY_LIMIT = 8 * 1024;
+const RELAY_REPLY_LIMIT = 1024 * 1024;
+const RELAY_TIMEOUT_MS = 15_000;
+const relayError = (res, status, code, message) => sendJson(res, status, { code, message });
+
+function relayRoute(method, pathname) {
+  if (pathname === '/relay/v1/health') return method === 'GET' ? 'v1/health' : 405;
+  const m = /^\/relay\/v1\/(auth|rpc)\/([a-z_]{1,40})$/.exec(pathname);
+  if (!m || !(m[1] === 'auth' ? RELAY_AUTH : RELAY_RPC).has(m[2])) return 404;
+  return method === 'POST' ? `v1/${m[1]}/${m[2]}` : 405;
+}
+
+async function relayProxy(req, res, pathname) {
+  const route = relayRoute(req.method, pathname);
+  if (route === 404) return relayError(res, 404, 'not_found', 'Unknown relay endpoint.');
+  if (route === 405) return relayError(res, 405, 'method_not_allowed', 'Method not allowed.');
+  let body = null;
+  const headers = {};
+  if (req.method === 'POST') {
+    // Only this server's own page may post here (trusted() has already checked Host and Origin).
+    if (req.headers['sec-fetch-site'] !== 'same-origin') return relayError(res, 403, 'forbidden_origin', 'Cross-site request refused.');
+    if (!/^application\/json(;|$)/i.test(String(req.headers['content-type'] || ''))) {
+      return relayError(res, 415, 'unsupported_media_type', 'Send JSON.');
+    }
+    try { body = await readBody(req, RELAY_BODY_LIMIT); }
+    catch (e) { return e.status === 413 ? relayError(res, 413, 'payload_too_large', 'Request too large.') : relayError(res, 400, 'bad_request', 'Bad request.'); }
+    if (!parseJson(body)) return relayError(res, 400, 'bad_request', 'Send a JSON object.');
+    headers['content-type'] = 'application/json';
+    const auth = req.headers.authorization;
+    if (typeof auth === 'string' && /^Bearer [\w.~+/-]+=*$/.test(auth) && auth.length <= 4096) headers.authorization = auth;
+    headers['content-length'] = Buffer.byteLength(body);
+  }
+  if (!RELAY) return relayError(res, 503, 'not_configured', 'Multiplayer relay is not configured. Set SWARM_RELAY_URL.');
+  const target = new URL(route, RELAY + '/');
+  const transport = target.protocol === 'https:' ? https : http;
+  await new Promise((resolve) => {
+    let settled = false;
+    const done = (status, code, message) => {
+      if (settled) return; settled = true;
+      if (!res.headersSent) relayError(res, status, code, message);
+      resolve();
+    };
+    const upstream = transport.request(target, { method: req.method, headers, agent: false, timeout: RELAY_TIMEOUT_MS }, (reply) => {
+      const chunks = []; let size = 0;
+      reply.on('data', (c) => { size += c.length; if (size > RELAY_REPLY_LIMIT) reply.destroy(new Error('reply too large')); else chunks.push(c); });
+      reply.on('error', () => done(502, 'upstream_error', 'The relay could not be reached.'));
+      reply.on('end', () => {
+        if (settled) return; settled = true;
+        const out = { 'content-type': 'application/json' };
+        const retry = reply.headers['retry-after'];
+        if (typeof retry === 'string' && /^\d{1,6}$/.test(retry)) out['retry-after'] = retry;
+        res.writeHead(reply.statusCode || 502, out);
+        res.end(reply.statusCode === 204 ? undefined : Buffer.concat(chunks));
+        resolve();
+      });
+    });
+    upstream.on('timeout', () => { upstream.destroy(); done(504, 'request_timeout', 'The relay took too long to answer.'); });
+    upstream.on('error', () => done(502, 'upstream_error', 'The relay could not be reached.'));
+    upstream.end(body ?? undefined);
+  });
+}
+
 const server = http.createServer(async (req, res) => {
   res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -434,6 +512,7 @@ const server = http.createServer(async (req, res) => {
   try { url = new URL(req.url, `http://${HOST}`); } catch { res.writeHead(400); return res.end(); }
   if (!trusted(req)) { res.writeHead(403, { 'content-type': 'text/plain' }); return res.end('forbidden origin'); }
   try {
+    if (url.pathname === '/relay' || url.pathname.startsWith('/relay/')) return await relayProxy(req, res, url.pathname);
     if (req.method === 'POST' && url.pathname === '/hook') {
       // never fail a hook: Claude Code waits on this reply
       let body = ''; try { body = await readBody(req); } catch {}
@@ -470,9 +549,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (req.method === 'GET') {
-      if (url.pathname === '/api/multiplayer') return sendJson(res, 200, multiplayer);
       if (url.pathname === '/config.json') return sendJson(res, 200, CLIENT_CONFIG);
-      if (url.pathname === '/vendor/supabase.js' && SUPABASE) return serveStatic(res, SUPABASE);
       if (url.pathname === '/api/health') return sendJson(res, 200, { app: 'swarm-village', version: VERSION, pid: process.pid, agents: Object.keys(state.agents).length });
       if (url.pathname === '/vendor/pixi.mjs') { if (!PIXI) { res.writeHead(500); return res.end('pixi.js not installed'); } return serveStatic(res, PIXI); }
       let rel; try { rel = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname).replace(/^\/+/, ''); } catch { res.writeHead(400); return res.end(); }

@@ -44,6 +44,11 @@ const errors = {
   refresh_token_not_found: 'Your session expired. Sign in again.',
   validation_failed: 'Check your email and password.',
   request_timeout: 'The request timed out. Please try again.',
+  // Codes from the relay itself rather than from the database or Auth.
+  rate_limited: 'Too many requests from this network. Wait a minute and try again.',
+  forbidden_origin: 'This site is not allowed to use the multiplayer relay.',
+  not_configured: 'Multiplayer is not set up on this server yet.',
+  upstream_error: 'The harbor is having trouble right now. Please try again in a moment.',
   P0002: 'Save your player profile before setting sail.',
   PGRST202: 'Multiplayer is not set up on this server yet.',
   '22023': 'Check your village details and remove any angle brackets or line breaks.',
@@ -69,12 +74,16 @@ const contextual = {
   'village_say:pair:PT409': 'Your chat partner has left.',
 };
 
+// Errors built here carry a player-facing message and may be rethrown as they are.
+const friendly = new WeakSet();
+
 function failure(code, context) {
   const key = context && `${context}:${code}`;
   const message = key && Object.hasOwn(contextual, key) ? contextual[key]
     : Object.hasOwn(errors, code) ? errors[code] : 'Could not reach the village. Please try again.';
   const error = new Error(message);
-  if (code === 'PT429') error.rateLimited = true;
+  if (code === 'PT429' || code === 'rate_limited') error.rateLimited = true;
+  friendly.add(error);
   return error;
 }
 
@@ -187,45 +196,232 @@ function matchResult(value) {
   return { status: 'waiting' };
 }
 
-function captchaOptions(captchaToken) {
+function captchaBody(captchaToken) {
   if (captchaToken == null || captchaToken === '') return {};
   if (typeof captchaToken !== 'string') throw new Error('Complete the human check and try again.');
-  return { options: { captchaToken } };
+  return { captchaToken };
 }
 
-const storagePrefix = url => 'swarm-village-' + new URL(url).host;
-const guestKey = url => storagePrefix(url) + '-guest';
+// ---------- relay transport ----------
+// The browser never holds a Supabase key: every call goes to the relay, either
+// through the local server ('/relay') or straight to the relay's https origin.
+const TIMEOUT_MS = 12000;
+const LOGOUT_TIMEOUT_MS = 5000;
+// Refresh a little before the access token expires, so a call never races it.
+const REFRESH_MARGIN_S = 60;
+// Refresh failures that mean the session is gone, not that the network hiccuped.
+const DEAD_SESSION = new Set([400, 401]);
 
-// Email sessions live in sessionStorage under a key unique to the tab, which
-// also gives the SDK a separate BroadcastChannel per tab, so two tabs can sign
-// in to different accounts. A guest session is instead shared by every tab in
-// localStorage under one key (and one BroadcastChannel, so token refreshes stay
-// in step): opening a tab must not mint another anonymous user. The tradeoff:
-// guest tabs share one player, and signing out a guest signs out all its tabs.
-function tabAuth(url, guest = false) {
-  const auth = { persistSession: false, detectSessionInUrl: false, flowType: 'pkce' };
+function relayBase(relay) {
+  if (relay === '/relay') return relay;
+  if (typeof relay === 'string' && /^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/i.test(relay)) return relay;
+  throw new Error('Multiplayer is not configured. Check the relay connection.');
+}
+
+// Behind the local proxy, the server names its relay (a hash of its origin), so changing
+// SWARM_RELAY_URL starts fresh instead of sending saved tokens to a different relay.
+let localRelayId = '';
+const storagePrefix = relay => 'swarm-village-' + (relay === '/relay' ? 'local-' + localRelayId : new URL(relay).host);
+const guestKey = relay => storagePrefix(relay) + '-guest';
+
+// Only these fields of a session are kept.
+function sessionOf(value) {
+  if (!value || typeof value !== 'object') return null;
+  const { access_token, refresh_token, expires_at, user } = value;
+  if (typeof access_token !== 'string' || !access_token || typeof refresh_token !== 'string' || !refresh_token ||
+      !Number.isFinite(expires_at) || typeof user?.id !== 'string' || !user.id) return null;
+  return { access_token, refresh_token, expires_at, user: { id: user.id, is_anonymous: user.is_anonymous === true } };
+}
+
+function parseSession(text) {
+  try { return sessionOf(JSON.parse(text)); } catch { return null; }
+}
+
+const expiring = session => session.expires_at - Date.now() / 1000 < REFRESH_MARGIN_S;
+
+// Email sessions live in sessionStorage under a key unique to the tab, so two
+// tabs can sign in to different accounts. A guest session is instead shared by
+// every tab in localStorage under one key: opening a tab must not mint another
+// anonymous user, and a token refreshed in one tab is used by all of them. The
+// tradeoff: guest tabs share one player, and signing out a guest signs out all
+// its tabs.
+function tabStorage(relay, guest) {
   try {
     if (guest) {
       const storage = globalThis.localStorage;
-      storage.getItem(guestKey(url));
-      return { ...auth, storage, storageKey: guestKey(url), persistSession: true };
+      storage.getItem(guestKey(relay));
+      return { storage, key: guestKey(relay) };
     }
     const storage = globalThis.sessionStorage;
-    const prefix = storagePrefix(url);
+    const prefix = storagePrefix(relay);
     const tab = storage.getItem(prefix) || crypto.randomUUID();
     storage.setItem(prefix, tab);
-    return { ...auth, storage, storageKey: prefix + '-' + tab, persistSession: true };
+    return { storage, key: prefix + '-' + tab };
   } catch {
     // Storage blocked by the browser. Keep the session in memory.
-    return auth;
+    return { storage: null, key: null };
+  }
+}
+
+// Builds before the relay kept supabase-js sessions (with live refresh tokens) under
+// swarm-village-<project>.supabase.co… keys. Delete them once they're no longer used.
+function forgetLegacySessions() {
+  for (const store of [globalThis.localStorage, globalThis.sessionStorage]) {
+    try {
+      for (let i = store.length - 1; i >= 0; i--) {
+        const key = store.key(i);
+        if (key?.startsWith('swarm-village-') && key.includes('.supabase.co')) store.removeItem(key);
+      }
+    } catch {}
+  }
+}
+
+class RelayAuth {
+  #relay;
+  #storage;
+  #key;
+  #memory = null;
+  #refreshing = null;
+  #user = null;
+
+  constructor(relay, guest, onLost) {
+    this.#relay = relay;
+    this.guest = guest;
+    ({ storage: this.#storage, key: this.#key } = tabStorage(relay, guest));
+    // Another tab signed the shared guest out, or replaced it.
+    if (guest && this.#storage) {
+      globalThis.addEventListener?.('storage', event => {
+        if (event.key !== this.#key && event.key !== null) return;
+        if (event.storageArea && event.storageArea !== this.#storage) return;
+        const next = this.#read();
+        this.#memory = next;
+        if (this.#user && next?.user.id !== this.#user) onLost();
+      });
+    }
+  }
+
+  #read() {
+    if (!this.#storage) return this.#memory;
+    try { return parseSession(this.#storage.getItem(this.#key)); } catch { return this.#memory; }
+  }
+
+  #write(session) {
+    this.#memory = session;
+    this.#user = session.user.id;
+    try { this.#storage?.setItem(this.#key, JSON.stringify(session)); } catch {}
+  }
+
+  clear() {
+    this.#memory = null;
+    this.#user = null;
+    this.#storage?.removeItem(this.#key);
+  }
+
+  // POST one relay endpoint. Network failures throw; HTTP errors are returned.
+  async #post(path, body, token) {
+    const headers = { 'content-type': 'application/json' };
+    if (token) headers.authorization = 'Bearer ' + token;
+    let response;
+    try {
+      response = await fetch(this.#relay + '/v1/' + path, {
+        method: 'POST', headers, body: JSON.stringify(body ?? {}),
+        credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer',
+        signal: AbortSignal.timeout(path === 'auth/logout' ? LOGOUT_TIMEOUT_MS : TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw failure(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'request_timeout' : undefined);
+    }
+    let data = null;
+    if (response.status !== 204) {
+      try { data = await response.json(); } catch { data = null; }
+    }
+    const code = !response.ok && typeof data?.code === 'string' ? data.code : undefined;
+    return { ok: response.ok, status: response.status, data: response.ok ? data : null, code };
+  }
+
+  // kind: 'guest', 'password' or 'signup'.
+  async signIn(kind, body) {
+    const result = await this.#post('auth/' + kind, body);
+    if (!result.ok) throw failure(result.code);
+    if (kind === 'signup' && result.data?.confirmation === true) return { confirmation: true };
+    const session = sessionOf(result.data);
+    if (!session) throw failure();
+    this.#write(session);
+    return session;
+  }
+
+  // The stored session, refreshed first if it is about to expire; null if none.
+  async session() {
+    const session = this.#read();
+    if (!session) return null;
+    this.#user = session.user.id;
+    return expiring(session) ? this.refresh(session) : session;
+  }
+
+  // One refresh at a time per tab; a refresh another tab already made is reused.
+  refresh(stale) {
+    this.#refreshing ??= this.#refresh(stale).finally(() => { this.#refreshing = null; });
+    return this.#refreshing;
+  }
+
+  async #refresh(stale) {
+    const current = this.#read();
+    if (this.#storage && !current) return null;
+    if (current && current.access_token !== stale.access_token && !expiring(current)) return current;
+    const token = (current ?? stale).refresh_token;
+    const result = await this.#post('auth/refresh', { refresh_token: token });
+    if (result.ok) {
+      const session = sessionOf(result.data);
+      if (!session) throw failure();
+      // Signed out (here or in another tab) or switched accounts while this was in flight:
+      // don't bring the old session back.
+      const now = this.#read();
+      if (this.#storage && (!now || now.user.id !== session.user.id)) return now && !expiring(now) ? now : null;
+      this.#write(session);
+      return session;
+    }
+    if (!DEAD_SESSION.has(result.status)) throw failure(result.code);
+    // Another tab may have rotated the token while this request was in flight.
+    const latest = this.#read();
+    if (latest && latest.refresh_token !== token && !expiring(latest)) return latest;
+    this.clear();
+    return null;
+  }
+
+  // { ok, status, data, code }. A 401 refreshes once and retries.
+  async rpc(name, params) {
+    let session = await this.session();
+    if (!session) return { ok: false, status: 401 };
+    let result = await this.#post('rpc/' + name, params, session.access_token);
+    if (result.status !== 401) return result;
+    session = await this.refresh(session);
+    if (!session) return { ok: false, status: 401 };
+    result = await this.#post('rpc/' + name, params, session.access_token);
+    return result;
+  }
+
+  // Forget the session here first, then revoke it at the relay if we can.
+  async logout() {
+    const session = this.#read();
+    this.clear();
+    if (!session) return;
+    let token = session.access_token;
+    // An expiring access token can't revoke anything: trade the refresh token for a
+    // fresh one (kept only in memory) so the refresh token really dies at the server.
+    if (expiring(session)) {
+      const result = await this.#post('auth/refresh', { refresh_token: session.refresh_token }).catch(() => null);
+      const fresh = result?.ok ? sessionOf(result.data) : null;
+      if (!fresh) return;
+      token = fresh.access_token;
+    }
+    await this.#post('auth/logout', {}, token).catch(() => {});
   }
 }
 
 export class Multiplayer {
   static COMMONS = COMMONS;
 
-  #client;
-  #clientIsGuest = false;
+  #auth;
   #listening = false;
   #lastTownShare = -Infinity;
   #config;
@@ -248,8 +444,11 @@ export class Multiplayer {
   #lastList;
   #lastCommons;
 
-  constructor({ url, key }, { onSnapshot, onError, onDisconnect } = {}) {
-    this.#config = { url, key };
+  // relay: '/relay' (the local server forwards it) or the relay's https origin.
+  constructor({ relay, relayId } = {}, { onSnapshot, onError, onDisconnect } = {}) {
+    this.#config = { relay };
+    localRelayId = typeof relayId === 'string' && /^[0-9a-f]{16}$/.test(relayId) ? relayId : '';
+    forgetLegacySessions();
     this.onSnapshot = onSnapshot;
     this.onError = onError;
     this.onDisconnect = onDisconnect;
@@ -258,27 +457,14 @@ export class Multiplayer {
   get isGuest() { return this.#guest; }
 
   // Don't restore credentials or start any network activity until explicit login.
-  // Email and guest sessions use different storage, so each has its own client.
+  // Email and guest sessions use different storage, so each has its own session.
   #connect(guest = false) {
-    if (this.#client && this.#clientIsGuest === guest) return;
-    const { url, key } = this.#config;
-    try {
-      const client = globalThis.supabase.createClient(url, key, {
-        auth: tabAuth(url, guest),
-        global: {
-          fetch: (input, options) => fetch(input, {
-            ...options, signal: options?.signal || AbortSignal.timeout(12000),
-          }),
-        },
-      });
-      client.auth.onAuthStateChange(event => {
-        if (event === 'SIGNED_OUT' && this.#id && client === this.#client) this.#lostSession();
-      });
-      this.#client = client;
-      this.#clientIsGuest = guest;
-    } catch {
-      throw new Error('Multiplayer is not configured. Check the Supabase connection.');
-    }
+    if (this.#auth && this.#auth.guest === guest) return;
+    const relay = relayBase(this.#config.relay);
+    const auth = new RelayAuth(relay, guest, () => {
+      if (this.#id && auth === this.#auth) this.#lostSession();
+    });
+    this.#auth = auth;
     if (!this.#listening) {
       this.#listening = true;
       globalThis.document?.addEventListener?.('visibilitychange', () => this.#visibilityChanged());
@@ -287,7 +473,7 @@ export class Multiplayer {
 
   #hasGuestSession() {
     try {
-      return Boolean(globalThis.localStorage.getItem(guestKey(this.#config.url)));
+      return Boolean(globalThis.localStorage.getItem(guestKey(relayBase(this.#config.relay))));
     } catch {
       return false;
     }
@@ -295,27 +481,27 @@ export class Multiplayer {
 
   // This tab's email session first, then the guest session shared by all tabs.
   async resume() {
-    const login = await this.#login('getSession');
+    const login = await this.#login('session');
     if (login || !this.#hasGuestSession()) return login;
-    return this.#login('getSession', undefined, true);
+    return this.#login('session', undefined, true);
   }
 
   signIn(email, password, captchaToken) {
-    return this.#login('signInWithPassword', { email, password, ...captchaOptions(captchaToken) });
+    return this.#login('password', { email, password, ...captchaBody(captchaToken) });
   }
 
   signUp(email, password, captchaToken) {
-    return this.#login('signUp', { email, password, ...captchaOptions(captchaToken) });
+    return this.#login('signup', { email, password, ...captchaBody(captchaToken) });
   }
 
   // Chat without an email account. Guests get a name and avatar but cannot open
-  // an island. The session stays scoped to this tab like any other.
+  // an island. Every tab shares one guest session.
   async guest(name, captchaToken) {
     const chosen = name == null || name === '' ? null : line(name, 'Name', 24, 2);
-    const options = captchaOptions(captchaToken);
+    const body = captchaBody(captchaToken);
     // Reuse the guest that another tab (or an earlier visit) already created.
-    const existing = this.#hasGuestSession() ? await this.#login('getSession', undefined, true) : null;
-    const login = existing?.isGuest ? existing : await this.#login('signInAnonymously', options, true);
+    const existing = this.#hasGuestSession() ? await this.#login('session', undefined, true) : null;
+    const login = existing?.isGuest ? existing : await this.#login('guest', body, true);
     if (!login) throw failure();
     if (login.profile && !chosen) return login;
     const avatars = Object.keys(HEROES);
@@ -327,18 +513,19 @@ export class Multiplayer {
     return { ...login, profile };
   }
 
-  async #login(method, credentials, guest = false) {
+  // kind: 'session' restores a stored session; 'guest', 'password' and 'signup' sign in.
+  async #login(kind, body, guest = false) {
     this.#connect(guest);
-    let result;
+    let session;
     try {
-      result = await this.#client.auth[method](credentials);
-    } catch {
-      throw failure();
+      session = kind === 'session' ? await this.#auth.session() : await this.#auth.signIn(kind, body);
+    } catch (error) {
+      throw friendly.has(error) ? error : failure();
     }
-    if (result.error) throw failure(result.error.code);
-    const user = result.data.session?.user;
+    if (session?.confirmation) return { confirmation: true };
+    const user = session?.user;
     const id = user?.id;
-    if (!id) return method === 'signUp' ? { confirmation: true } : null;
+    if (!id) return null;
     this.#id = id;
     this.#guest = user.is_anonymous === true;
     const profile = await this.#rpc('village_me');
@@ -362,23 +549,24 @@ export class Multiplayer {
   async #rpc(method, params, context = method) {
     const id = this.#id;
     if (!id) throw new Error('Sign in first.');
+    const auth = this.#auth;
     let result;
     try {
-      result = await this.#client.rpc(method, params);
-    } catch {
-      throw failure();
+      result = await auth.rpc(method, params);
+    } catch (error) {
+      throw friendly.has(error) ? error : failure();
     }
     if (id !== this.#id) throw new Error('Session ended.');
-    if (result.status === 401 || ['42501', 'PGRST301', 'PGRST303'].includes(result.error?.code)) {
+    if (result.status === 401 || ['42501', 'PGRST301', 'PGRST303'].includes(result.code)) {
       this.#lostSession();
-      await this.#client.auth.signOut({ scope: 'local' }).catch(() => {});
+      try { auth.clear(); } catch {}
       throw new Error('Your session expired. Sign in again.');
     }
-    if (method === 'village_build' && ['PT409', 'PT403'].includes(result.error?.code)) {
+    if (method === 'village_build' && ['PT409', 'PT403'].includes(result.code)) {
       this.#open = false;
       throw new Error('Open your village to share building progress.');
     }
-    if (result.error) throw failure(result.error.code, context);
+    if (!result.ok) throw failure(result.code, context);
     return result.data;
   }
 
@@ -708,8 +896,8 @@ export class Multiplayer {
     this.#lastMessage = -Infinity;
     this.#sent = [];
     try {
-      const result = await this.#client?.auth.signOut({ scope: 'local' });
-      if (result?.error) throw failure();
+      // Clears the stored session at once; revoking it at the relay is best effort.
+      await this.#auth?.logout();
     } catch {
       throw new Error('Could not finish signing out. Close this tab to clear the session.');
     }

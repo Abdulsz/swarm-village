@@ -1,36 +1,37 @@
-// Builds the public harbor: a static copy of public/ that talks to Supabase only.
-// Agent activity never reaches this site; it has no server, WebSocket or /api.
-//   node tools/build-web.mjs        -> dist-web/ (+ vercel.json at the repo root)
+// Builds the public harbor: a static copy of public/ that talks to the relay only.
+// Agent activity never reaches this site; it has no server, WebSocket or /api, and it
+// holds no Supabase URL or key: the relay (relay/CONTRACT.md) keeps those.
+//   SWARM_RELAY_URL=https://<relay origin> node tools/build-web.mjs
+//     -> dist-web/ (+ vercel.json at the repo root)
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { multiplayerConfig, captchaSiteKey, webHeaders } from '../server/multiplayer-config.mjs';
-import { vendorFile, PIXI_PATH, SUPABASE_PATH } from '../server/vendor.mjs';
+import { relayUrl, captchaSiteKey, webHeaders, legacySupabaseNotice } from '../server/multiplayer-config.mjs';
+import { vendorFile, PIXI_PATH } from '../server/vendor.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export function buildWeb({ out = path.join(ROOT, 'dist-web'), env = process.env, root = ROOT,
-  clientFile = path.join(root, 'supabase', '.temp', 'village-client.json'), vercelFile = null } = {}) {
-  const supabase = multiplayerConfig(clientFile, env);
-  if (!supabase) throw new Error('Supabase settings missing or invalid. Set SWARM_SUPABASE_URL (https://<ref>.supabase.co) and ' +
-    'SWARM_SUPABASE_PUBLISHABLE_KEY (sb_publishable_…). Secret and service-role keys are refused.');
+export function buildWeb({ out = path.join(ROOT, 'dist-web'), env = process.env, root = ROOT, vercelFile = null } = {}) {
+  const notice = legacySupabaseNotice(env);
+  const relay = relayUrl(env);
+  if (!relay) {
+    throw new Error('Relay settings missing. Set SWARM_RELAY_URL to the relay origin (https://…), or fill in ' +
+      'DEFAULT_RELAY_URL in server/multiplayer-config.mjs.' + (notice ? ' ' + notice : ''));
+  }
   const captcha = captchaSiteKey(env);
   // Exactly these fields reach the browser.
-  const config = { mode: 'web', url: supabase.url, key: supabase.key, ...(captcha && { captchaSiteKey: captcha }) };
+  const config = { mode: 'web', relay, ...(captcha && { captchaSiteKey: captcha }) };
 
   const pub = path.join(root, 'public');
   out = path.resolve(out);
   if (out === path.resolve(root) || out === pub || pub.startsWith(out + path.sep)) throw new Error('Refusing to build into ' + out);
-  const vendor = [['pixi.mjs', PIXI_PATH], ['supabase.js', SUPABASE_PATH]].map(([name, parts]) => {
-    const file = vendorFile(root, ...parts);
-    if (!file) throw new Error(parts.slice(0, -2).join('/') + ' is not installed. Run npm ci.');
-    return [name, file];
-  });
+  const pixi = vendorFile(root, ...PIXI_PATH);
+  if (!pixi) throw new Error('pixi.js is not installed. Run npm ci.');
 
   fs.rmSync(out, { recursive: true, force: true });
   fs.cpSync(pub, out, { recursive: true });
   fs.mkdirSync(path.join(out, 'vendor'));
-  for (const [name, file] of vendor) fs.copyFileSync(file, path.join(out, 'vendor', name));
+  fs.copyFileSync(pixi, path.join(out, 'vendor', 'pixi.mjs'));
   fs.writeFileSync(path.join(out, 'config.json'), JSON.stringify(config) + '\n');
 
   const headers = webHeaders(config);
@@ -53,13 +54,14 @@ export function buildWeb({ out = path.join(ROOT, 'dist-web'), env = process.env,
       fs.writeFileSync(vercelFile, vercel);
     }
   }
-  return { config, headers };
+  return { config, headers, notice };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { config } = buildWeb({ vercelFile: path.join(ROOT, 'vercel.json') });
-    console.log(`Built dist-web/ for ${config.url}${config.captchaSiteKey ? ' with Turnstile' : ''}.`);
+    const { config, notice } = buildWeb({ vercelFile: path.join(ROOT, 'vercel.json') });
+    if (notice) console.warn(notice);
+    console.log(`Built dist-web/ for relay ${config.relay}${config.captchaSiteKey ? ' with Turnstile' : ''}.`);
   } catch (e) {
     console.error('build:web failed: ' + e.message);
     process.exit(1);

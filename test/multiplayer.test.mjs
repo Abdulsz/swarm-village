@@ -9,57 +9,105 @@ const { Multiplayer, COMMONS, PAIR_ROOM } = await import('../public/js/multiplay
 const { HEROES } = await import('../public/js/config.js');
 delete globalThis.matchMedia;
 
+const RELAY = 'https://relay.example.invalid';
+const PREFIX = 'swarm-village-relay.example.invalid';
+const GUEST_KEY = PREFIX + '-guest';
+const realNow = Date.now;
 const home = { id: 'home', name: 'Kai', avatar: 'bard', is_open: false };
 const host = { id: 'host', name: 'Ari', avatar: 'smith', is_open: true };
-const session = { user: { id: home.id } };
-const ok = data => ({ data, error: null });
-const fail = code => ({ error: { code, message: 'sensitive backend detail' } });
+// Relay replies: { status, body }.
+const ok = data => ({ status: data === undefined ? 204 : 200, body: data });
+const fail = (code, status = code === 'PT429' || code === 'rate_limited' ? 429 : 400) =>
+  ({ status, body: { code, message: 'sensitive backend detail' } });
 const friend = { id: 'friend', name: 'Bo', avatar: 'monk', x: 1, y: 1 };
 // Company in the room keeps polling at the fast two-second cadence.
 const room = (island, extra = {}) => ok({ island: { ...island }, players: [friend], messages: [], ...extra });
+const memoryStorage = (map = new Map()) => ({
+  map,
+  getItem: k => map.get(k) ?? null,
+  setItem: (k, v) => map.set(k, String(v)),
+  removeItem: k => map.delete(k),
+});
 
-function harness(t) {
-  const calls = [], snapshots = [], errors = [], signOuts = [], authCalls = [], listeners = [];
+// A fake relay behind a stubbed fetch, plus fake timers, storage and document.
+// options.signedIn (default true) stores an email session for this tab, as if
+// the player had signed in before, so resume() restores it.
+function harness(t, { signedIn = true, relay = RELAY, relayId } = {}) {
+  const calls = [], snapshots = [], errors = [], signOuts = [], authCalls = [], refreshes = [], requests = [];
+  const listeners = [], storageListeners = [];
   const timers = new Map();
-  const storage = new Map();
-  const state = { disconnects: 0, snapshots, errors, calls, signOuts, authCalls };
+  const tabStorage = memoryStorage();
+  const state = { disconnects: 0, snapshots, errors, calls, signOuts, authCalls, refreshes, requests, tabStorage };
+  // Issued tokens: access token -> user, refresh token -> user.
+  let issued = 0;
+  const access = new Map(), refresh = new Map();
+  state.issue = (user, expiresIn = 3600) => {
+    issued++;
+    const session = {
+      access_token: 'at-' + issued, refresh_token: 'rt-' + issued,
+      expires_at: Math.floor(realNow() / 1000) + expiresIn, token_type: 'bearer', user: { ...user, email: 'x' },
+    };
+    access.set(session.access_token, user);
+    refresh.set(session.refresh_token, user);
+    return session;
+  };
+  state.revokeAccess = () => access.clear();
+  state.revokeRefresh = () => refresh.clear();
   const responses = {
     village_me: () => ok(home),
     village_save: args => ok({ ...home, is_open: args.p_open }),
     village_sync: args => room(args.p_island === host.id ? host : home),
   };
   const auth = {
-    getSession: () => ok({ session }),
-    signInWithPassword: args => { authCalls.push(['signInWithPassword', args]); return ok({ session }); },
-    signUp: args => { authCalls.push(['signUp', args]); return ok({ session: null }); },
-    signInAnonymously: args => {
-      authCalls.push(['signInAnonymously', args]);
-      return ok({ session: { user: { id: home.id, is_anonymous: true } } });
+    guest: body => { authCalls.push(['guest', body]); return ok(state.issue({ id: home.id, is_anonymous: true })); },
+    password: body => { authCalls.push(['password', body]); return ok(state.issue({ id: home.id, is_anonymous: false })); },
+    signup: body => { authCalls.push(['signup', body]); return ok({ confirmation: true }); },
+    refresh: body => {
+      refreshes.push(body.refresh_token);
+      const user = refresh.get(body.refresh_token);
+      if (!user) return fail('refresh_token_not_found');
+      refresh.delete(body.refresh_token);
+      return ok(state.issue(user));
     },
-    signOut: async options => { signOuts.push(options); state.authChange('SIGNED_OUT'); },
-    onAuthStateChange: fn => { state.authChange = fn; },
+    logout: (body, token) => { signOuts.push(token); return ok(); },
   };
-  const sdk = {
-    createClient(url, key, options) {
-      state.options = options;
-      return {
-        auth,
-        rpc(name, args) {
-          calls.push([name, args]);
-          return responses[name]?.(args) ?? ok(null);
-        },
-      };
-    },
-  };
+  async function fetch(url, init) {
+    requests.push({ url, init });
+    assert.equal(init.method, 'POST');
+    assert.ok(init.signal instanceof AbortSignal, 'every request has a timeout');
+    assert.equal(init.credentials, 'omit');
+    const path = url.slice(relay.length);
+    const body = JSON.parse(init.body);
+    const token = init.headers.authorization?.replace(/^Bearer /, '');
+    let reply;
+    let m;
+    if ((m = /^\/v1\/auth\/(\w+)$/.exec(path))) {
+      assert.equal(init.headers.authorization === undefined, m[1] !== 'logout');
+      reply = await auth[m[1]](body, token);
+    } else if ((m = /^\/v1\/rpc\/(\w+)$/.exec(path))) {
+      if (!access.has(token)) reply = fail('PGRST303', 401);
+      else {
+        calls.push([m[1], body]);
+        reply = await (responses[m[1]]?.(body) ?? ok(null));
+      }
+    } else assert.fail('unexpected request ' + url);
+    return new Response(reply.status === 204 ? null : JSON.stringify(reply.body), {
+      status: reply.status, headers: { 'content-type': 'application/json' },
+    });
+  }
   const document = {
     hidden: false,
     addEventListener: (type, fn) => { if (type === 'visibilitychange') listeners.push(fn); },
   };
   state.setHidden = hidden => { document.hidden = hidden; listeners.forEach(fn => fn()); };
+  // Another tab changed localStorage.
+  state.storageEvent = (key, storageArea) => storageListeners.forEach(fn => fn({ key, storageArea }));
   const globals = {
-    supabase: sdk, crypto: webcrypto, document,
-    sessionStorage: { getItem: k => storage.get(k), setItem: (k, v) => storage.set(k, v) },
-    ...(t.localStorage && { localStorage: t.localStorage }),
+    fetch, crypto: webcrypto, document,
+    sessionStorage: tabStorage,
+    // Without a shared localStorage, guest sessions stay in memory.
+    localStorage: t.localStorage,
+    addEventListener: (type, fn) => { if (type === 'storage') storageListeners.push(fn); },
     setTimeout: (fn, delay) => { timers.set(fn, delay); return fn; },
     clearTimeout: fn => timers.delete(fn),
   };
@@ -71,11 +119,20 @@ function harness(t) {
       else delete globalThis[name];
     });
   }
-  const client = new Multiplayer({ url: 'https://example.invalid', key: 'test' }, {
+  if (signedIn) {
+    tabStorage.setItem(PREFIX, 'tab-1');
+    tabStorage.setItem(PREFIX + '-tab-1', JSON.stringify(state.issue({ id: home.id, is_anonymous: false })));
+  }
+  state.stored = () => {
+    const tab = tabStorage.getItem(PREFIX);
+    return tab ? JSON.parse(tabStorage.getItem(PREFIX + '-' + tab) ?? 'null') : null;
+  };
+  state.make = () => new Multiplayer({ relay, relayId }, {
     onSnapshot: s => snapshots.push(s),
     onError: e => errors.push(e.message),
     onDisconnect: () => state.disconnects++,
   });
+  const client = state.make();
   async function tick(delay = 2000) {
     assert.equal(timers.size, 1, 'exactly one polling loop');
     const [[fn, ms]] = timers;
@@ -88,30 +145,79 @@ function harness(t) {
 }
 
 test('only explicit login restores tab auth, and a profile does not broadcast presence', async t => {
-  const h = harness(t);
-  assert.equal(h.options, undefined);
-  h.auth.getSession = () => ok({ session: null });
+  const h = harness(t, { signedIn: false });
+  assert.equal(h.requests.length, 0);
   assert.equal(await h.client.resume(), null);
-  assert.equal(h.options.auth.storage, sessionStorage);
-  assert.equal(h.options.auth.persistSession, true);
-  assert.equal(h.options.auth.detectSessionInUrl, false);
+  assert.equal(h.requests.length, 0, 'nothing stored, nothing sent');
   assert.deepEqual(await h.client.signUp('a@example.invalid', 'test'), { confirmation: true });
   assert.equal(h.calls.length, 0);
   h.responses.village_me = () => ok(null);
   assert.deepEqual(await h.client.signIn('a@example.invalid', 'test'), { id: home.id, profile: null, isGuest: false });
   assert.deepEqual(h.calls.map(([rpc]) => rpc), ['village_me']);
   assert.equal(h.timers.size, 0);
+  // The session is kept for this tab only, without extra fields from the relay.
+  const stored = h.stored();
+  assert.deepEqual(Object.keys(stored).sort(), ['access_token', 'expires_at', 'refresh_token', 'user']);
+  assert.deepEqual(stored.user, { id: home.id, is_anonymous: false });
+  // Only content-type and the bearer are sent; the RPC carries the access token.
+  const last = h.requests.at(-1);
+  assert.equal(last.url, RELAY + '/v1/rpc/village_me');
+  assert.deepEqual(last.init.headers, { 'content-type': 'application/json', authorization: 'Bearer ' + stored.access_token });
+  assert.equal(h.requests[0].url, RELAY + '/v1/auth/signup');
 });
 
 test('unknown authentication failures and RPC errors never expose raw backend errors', async t => {
   const h = harness(t);
-  h.auth.signInWithPassword = () => fail('invalid_credentials');
+  h.auth.password = () => fail('invalid_credentials');
   await assert.rejects(h.client.signIn(), /Check your email/);
-  h.auth.signUp = () => { throw new Error('sensitive backend detail'); };
+  h.auth.signup = () => { throw new Error('sensitive backend detail'); };
   await assert.rejects(h.client.signUp(), /Could not reach/);
   await h.client.resume();
   h.responses.village_list = () => fail('unknown');
   await assert.rejects(h.client.list(), /Could not reach/);
+  h.responses.village_list = () => ({ status: 500, body: 'not json' });
+  await assert.rejects(h.client.list(), error => !/sensitive/.test(error.message) && /Could not reach/.test(error.message));
+});
+
+test('relay errors map to friendly messages', async t => {
+  const h = harness(t);
+  await h.client.resume();
+  const cases = [
+    [fail('rate_limited'), /Too many requests/, true],
+    [fail('forbidden_origin', 403), /not allowed/],
+    [fail('not_configured', 503), /not set up/],
+    [fail('upstream_error', 502), /trouble/],
+    [fail('payload_too_large', 413), /Could not reach/],
+  ];
+  for (const [reply, message, rateLimited = false] of cases) {
+    h.responses.village_list = () => reply;
+    await assert.rejects(h.client.list(), error => message.test(error.message) && (error.rateLimited === true) === rateLimited);
+  }
+  h.responses.village_list = () => { throw new DOMException('timed out', 'TimeoutError'); };
+  await assert.rejects(h.client.list(), /timed out/);
+  h.auth.guest = () => fail('captcha_failed', 403);
+  await assert.rejects(h.client.guest(undefined, 'token'), /human check/);
+  // A misconfigured relay address is refused before any request.
+  const bad = new Multiplayer({ relay: 'http://relay.example.invalid' });
+  await assert.rejects(bad.signIn('a@example.invalid', 'pw'), /not configured/);
+});
+
+test('the local page talks to its own /relay proxy', async t => {
+  const h = harness(t, { signedIn: false, relay: '/relay' });
+  await h.client.signIn('a@example.invalid', 'pw');
+  assert.deepEqual(h.requests.map(r => r.url), ['/relay/v1/auth/password', '/relay/v1/rpc/village_me']);
+  assert.ok(h.tabStorage.getItem('swarm-village-local-'));
+});
+
+test('local sessions are tied to the relay behind /relay', async t => {
+  t.localStorage = memoryStorage();
+  const a = harness(t, { signedIn: false, relay: '/relay', relayId: 'aaaaaaaaaaaaaaaa' });
+  await a.client.guest(undefined, 'token');
+  assert.ok(t.localStorage.getItem('swarm-village-local-aaaaaaaaaaaaaaaa-guest'));
+  // The server now points at a different relay: the saved guest token is not sent there.
+  const b = harness(t, { signedIn: false, relay: '/relay', relayId: 'bbbbbbbbbbbbbbbb' });
+  assert.ok(!(await b.client.resume()));
+  assert.ok(!b.requests.some(r => JSON.stringify(r.init?.headers ?? {}).includes('at-')));
 });
 
 test('sharing is opt-in, building updates never include local agent fields or change visibility', async t => {
@@ -190,7 +296,9 @@ test('a delayed heartbeat cannot publish stale data or put a signed out player b
   await signingOut;
   assert.equal(h.snapshots.length, 1);
   assert.equal(h.calls.at(-1)[0], 'village_leave');
-  assert.deepEqual(h.signOuts, [{ scope: 'local' }]);
+  // The stored session is cleared and revoked at the relay with its own token.
+  assert.equal(h.signOuts.length, 1);
+  assert.equal(h.stored(), null);
   assert.equal(h.disconnects, 0);
   assert.equal(h.timers.size, 0);
   await assert.rejects(h.client.list(), /Sign in/);
@@ -211,7 +319,9 @@ test('a temporary failure backs off and recovers, an expired session stops all p
   assert.equal(h.disconnects, 1);
   assert.equal(h.timers.size, 0);
   assert.equal(h.errors.length, 1);
-  assert.deepEqual(h.signOuts, [{ scope: 'local' }]);
+  // A dead session is forgotten locally; there is nothing left to revoke.
+  assert.deepEqual(h.signOuts, []);
+  assert.equal(h.stored(), null);
 });
 
 test('a failed visit resumes polling in the previous room at the previous position', async t => {
@@ -241,33 +351,31 @@ test('a queued chat cannot follow a player to another room', async t => {
   await goingHome;
   await assert.rejects(h.client.say('Hello?'), /open village/);
   assert.equal(h.calls.some(([name]) => name === 'village_say'), false);
-  h.authChange('SIGNED_OUT');
-  assert.equal(h.timers.size, 0);
-  assert.equal(h.disconnects, 1);
 });
 
-test('a CAPTCHA token reaches Supabase Auth only when provided', async t => {
-  const h = harness(t);
+test('a CAPTCHA token reaches the relay only when provided', async t => {
+  const h = harness(t, { signedIn: false });
   await h.client.signIn('a@example.invalid', 'pw');
   await h.client.signIn('a@example.invalid', 'pw', 'turnstile-token');
   await h.client.signUp('a@example.invalid', 'pw', 'turnstile-token');
   await h.client.signUp('a@example.invalid', 'pw', '');
   assert.deepEqual(h.authCalls, [
-    ['signInWithPassword', { email: 'a@example.invalid', password: 'pw' }],
-    ['signInWithPassword', { email: 'a@example.invalid', password: 'pw', options: { captchaToken: 'turnstile-token' } }],
-    ['signUp', { email: 'a@example.invalid', password: 'pw', options: { captchaToken: 'turnstile-token' } }],
-    ['signUp', { email: 'a@example.invalid', password: 'pw' }],
+    ['password', { email: 'a@example.invalid', password: 'pw' }],
+    ['password', { email: 'a@example.invalid', password: 'pw', captchaToken: 'turnstile-token' }],
+    ['signup', { email: 'a@example.invalid', password: 'pw', captchaToken: 'turnstile-token' }],
+    ['signup', { email: 'a@example.invalid', password: 'pw' }],
   ]);
-  h.auth.signInWithPassword = () => fail('captcha_failed');
+  h.auth.password = () => fail('captcha_failed', 403);
   await assert.rejects(h.client.signIn('a@example.invalid', 'pw', 'stale'), /human check/);
+  assert.throws(() => h.client.signIn('a@example.invalid', 'pw', 42), /human check/);
 });
 
 test('guests get a generated profile, are flagged, and cannot open an island', async t => {
-  const h = harness(t);
+  const h = harness(t, { signedIn: false });
   h.responses.village_me = () => ok(null);
   h.responses.village_save = args => ok({ ...home, name: args.p_name, avatar: args.p_avatar, is_open: args.p_open });
   const login = await h.client.guest(undefined, 'turnstile-token');
-  assert.deepEqual(h.authCalls, [['signInAnonymously', { options: { captchaToken: 'turnstile-token' } }]]);
+  assert.deepEqual(h.authCalls, [['guest', { captchaToken: 'turnstile-token' }]]);
   assert.equal(login.isGuest, true);
   assert.equal(h.client.isGuest, true);
   const [name, params] = h.calls.at(-1);
@@ -279,13 +387,13 @@ test('guests get a generated profile, are flagged, and cannot open an island', a
   await assert.rejects(h.client.save({ ...home, is_open: true }), /account/);
   assert.equal(h.calls.filter(([rpc]) => rpc === 'village_save').length, 1);
 
-  const named = harness(t);
+  const named = harness(t, { signedIn: false });
   named.responses.village_me = () => ok(null);
   await named.client.guest('Wren');
-  assert.deepEqual(named.authCalls, [['signInAnonymously', {}]]);
+  assert.deepEqual(named.authCalls, [['guest', {}]]);
   assert.equal(named.calls.at(-1)[1].p_name, 'Wren');
   await assert.rejects(named.client.guest('<b>'), /one line/);
-  named.auth.signInAnonymously = () => fail('anonymous_provider_disabled');
+  named.auth.guest = () => fail('anonymous_provider_disabled', 422);
   await assert.rejects(named.client.guest(), /Guest chat is currently disabled/);
 });
 
@@ -548,33 +656,109 @@ test('blocking a partner ends the pair and skips; blocking anyone else just bloc
 });
 
 test('a guest session is shared by every tab instead of minting a new guest', async t => {
-  const shared = new Map();
-  t.localStorage = { getItem: k => shared.get(k) ?? null, setItem: (k, v) => shared.set(k, v) };
-  const first = harness(t);
+  t.localStorage = memoryStorage();
+  const first = harness(t, { signedIn: false });
   first.responses.village_me = () => ok(null);
   await first.client.guest('Wren');
-  assert.equal(first.options.auth.storage, t.localStorage);
-  assert.equal(first.options.auth.storageKey, 'swarm-village-example.invalid-guest');
-  assert.deepEqual(first.authCalls.map(([name]) => name), ['signInAnonymously']);
+  assert.deepEqual(first.authCalls.map(([name]) => name), ['guest']);
+  const stored = JSON.parse(t.localStorage.getItem(GUEST_KEY));
+  assert.deepEqual(stored.user, { id: home.id, is_anonymous: true });
+  assert.equal(first.stored(), null, 'guest sessions are not kept per tab');
 
-  // The SDK persisted the session under that key; a second tab finds it.
-  shared.set('swarm-village-example.invalid-guest', '{"session":"stored"}');
-  const second = harness(t);
-  second.auth.getSession = () => ok({ session: { user: { id: home.id, is_anonymous: true } } });
+  // A second tab finds the stored guest. Its fake relay knows the token too.
+  const second = harness(t, { signedIn: false });
+  const session = second.issue({ id: home.id, is_anonymous: true });
+  t.localStorage.setItem(GUEST_KEY, JSON.stringify(session));
   const login = await second.client.guest();
   assert.equal(login.isGuest, true);
   assert.deepEqual(second.authCalls, [], 'no new anonymous user');
   assert.equal(second.calls.filter(([rpc]) => rpc === 'village_save').length, 0);
+  assert.equal(second.requests.at(-1).init.headers.authorization, 'Bearer ' + session.access_token);
 
   // Resume finds the shared guest when this tab has no email session.
-  const third = harness(t);
-  const sessions = [null, { user: { id: home.id, is_anonymous: true } }];
-  third.auth.getSession = () => ok({ session: sessions.shift() });
+  const third = harness(t, { signedIn: false });
+  t.localStorage.setItem(GUEST_KEY, JSON.stringify(third.issue({ id: home.id, is_anonymous: true })));
   assert.equal((await third.client.resume()).isGuest, true);
-  assert.equal(third.options.auth.storage, t.localStorage);
 
   // Email sessions stay per tab.
-  const email = harness(t);
+  const email = harness(t, { signedIn: false });
+  const guestBefore = t.localStorage.getItem(GUEST_KEY);
   await email.client.signIn('a@example.invalid', 'pw');
-  assert.equal(email.options.auth.storage, sessionStorage);
+  assert.equal(email.stored().user.is_anonymous, false);
+  assert.equal(t.localStorage.getItem(GUEST_KEY), guestBefore);
+});
+
+test('a token close to expiry is refreshed before the call', async t => {
+  const h = harness(t, { signedIn: false });
+  h.tabStorage.setItem(PREFIX, 'tab-1');
+  h.tabStorage.setItem(PREFIX + '-tab-1', JSON.stringify(h.issue({ id: home.id, is_anonymous: false }, 30)));
+  await h.client.resume();
+  assert.deepEqual(h.refreshes, ['rt-1']);
+  assert.deepEqual(h.requests.map(r => r.url.slice(RELAY.length)), ['/v1/auth/refresh', '/v1/rpc/village_me']);
+  assert.equal(h.requests[0].init.headers.authorization, undefined);
+  assert.equal(h.stored().access_token, 'at-2');
+  assert.equal(h.requests[1].init.headers.authorization, 'Bearer at-2');
+});
+
+test('a 401 refreshes once and retries; concurrent 401s share one refresh', async t => {
+  const h = harness(t);
+  await h.client.resume();
+  h.revokeAccess();
+  h.responses.village_list = () => ok([]);
+  h.responses.village_commons = () => ok({ players: 3 });
+  const [list, commons] = await Promise.all([h.client.list(), h.client.commonsStatus()]);
+  assert.deepEqual(list, []);
+  assert.equal(commons.players, 3);
+  assert.deepEqual(h.refreshes, ['rt-1'], 'single-flight refresh');
+  assert.equal(h.stored().access_token, 'at-2');
+  assert.equal(h.disconnects, 0);
+});
+
+test('a session that cannot be refreshed ends cleanly', async t => {
+  const h = harness(t);
+  await h.client.resume();
+  await h.client.visit(host.id);
+  h.revokeAccess();
+  h.revokeRefresh();
+  await h.tick();
+  assert.equal(h.disconnects, 1);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.stored(), null);
+  assert.deepEqual(h.errors, []);
+  await assert.rejects(h.client.list(), /Sign in/);
+  // A refresh that fails for a transient reason keeps the session.
+  const k = harness(t);
+  await k.client.resume();
+  k.revokeAccess();
+  k.auth.refresh = () => fail('upstream_error', 502);
+  await assert.rejects(k.client.list(), /trouble/);
+  assert.equal(k.disconnects, 0);
+  assert.ok(k.stored());
+});
+
+test('guest tabs follow each other: shared refreshes and sign-out', async t => {
+  t.localStorage = memoryStorage();
+  const h = harness(t, { signedIn: false });
+  const tabA = h.client, tabB = h.make();
+  h.responses.village_me = () => ok({ ...home });
+  await tabA.guest();
+  await tabB.guest();
+  assert.deepEqual(h.authCalls.map(([name]) => name), ['guest'], 'one guest for both tabs');
+  // Tab A refreshes after a 401; tab B uses the new token without refreshing again.
+  h.revokeAccess();
+  h.responses.village_list = () => ok([]);
+  await tabA.list();
+  await tabB.list();
+  assert.equal(h.refreshes.length, 1);
+  assert.equal(h.requests.at(-1).init.headers.authorization, 'Bearer ' + JSON.parse(t.localStorage.getItem(GUEST_KEY)).access_token);
+  // Tab A signs out: the shared session is gone, and tab B hears about it.
+  await tabA.signOut();
+  assert.equal(t.localStorage.getItem(GUEST_KEY), null);
+  assert.equal(h.signOuts.length, 1);
+  h.storageEvent(GUEST_KEY, t.localStorage);
+  assert.equal(h.disconnects, 1);
+  await assert.rejects(tabB.list(), /Sign in/);
+  // Unrelated keys are ignored.
+  h.storageEvent('other', t.localStorage);
+  assert.equal(h.disconnects, 1);
 });

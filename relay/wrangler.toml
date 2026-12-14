@@ -1,0 +1,37 @@
+name = "swarm-village-relay"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Secrets (never commit them; set with `npx wrangler secret put <NAME>`):
+#   SUPABASE_URL              https://<project-ref>.supabase.co
+#   SUPABASE_PUBLISHABLE_KEY  sb_publishable_...
+#   TURNSTILE_SECRET          the Turnstile widget's secret key
+# For `wrangler dev`, put the same names in relay/.dev.vars (git-ignored).
+
+[vars]
+# Comma-separated, exact-match browser origins (scheme://host[:port]).
+# Requests without an Origin header (the local Node server) are always allowed.
+ALLOWED_ORIGINS = ""
+# Comma-separated hostnames Turnstile siteverify may report (no scheme or port).
+TURNSTILE_HOSTNAMES = "localhost,127.0.0.1"
+# "1" lets auth work without TURNSTILE_SECRET. Development only.
+ALLOW_NO_CAPTCHA = "0"
+
+# Workers rate limiting bindings (Wrangler 4.36+). Period must be 10 or 60.
+# namespace_id is any positive integer unique to this limiter in the account.
+[[ratelimits]]
+name = "AUTH_LIMIT"
+namespace_id = "41001"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
+[[ratelimits]]
+name = "RPC_LIMIT"
+namespace_id = "41002"
+
+  [ratelimits.simple]
+  limit = 240
+  period = 60

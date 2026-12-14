@@ -1,15 +1,15 @@
 # Multiplayer database
 
-Swarm Village uses Supabase Auth for email and password accounts and for guest (anonymous) sign-ins. The browser calls fifteen Postgres functions through the Supabase Data API. Presence, movement and chat use polling. Realtime publications and Docker are unnecessary for a hosted game.
+Swarm Village uses Supabase Auth for email and password accounts and for guest (anonymous) sign-ins, and fifteen Postgres functions through the Supabase Data API. Browsers never call Supabase directly and never receive its URL or key: every call goes through the relay ([relay/CONTRACT.md](../relay/CONTRACT.md)), a Cloudflare Worker that holds the project URL and publishable key as secrets and forwards a fixed list of auth endpoints and these functions. The local app reaches the relay through its own server's `/relay` proxy; the public site calls the relay origin. Presence, movement and chat use polling. Realtime publications and Docker are unnecessary for a hosted game.
 
 ## Connect a Supabase Cloud project
 
 1. Enable email sign-in in the project's Auth settings. If confirmation is enabled, players must confirm their address before signing in.
 2. Apply every file in [migrations](migrations/) in filename order: [the multiplayer migration](migrations/20261213224500_village_multiplayer.sql), [the commons and moderation migration](migrations/20261213235000_village_commons_moderation.sql), then [the shared towns migration](migrations/20261214000000_village_towns.sql). Use `supabase db push` from a linked project, or paste each file into the SQL editor once. Keep `public` exposed in the Data API and `village_private` unexposed.
-3. Set `SWARM_SUPABASE_URL` to the project's HTTPS origin and `SWARM_SUPABASE_PUBLISHABLE_KEY` to its `sb_publishable_…` key. The local server also accepts a JSON object with `url` and `key` in the ignored file `supabase/.temp/village-client.json` when both variables are unset.
-4. Restart Swarm Village. Players on different computers must use the same Supabase project to find each other.
+3. Deploy the relay with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` as Worker secrets (see [relay/README.md](../relay/README.md)).
+4. Set `SWARM_RELAY_URL` to the relay's `https://` origin and restart Swarm Village. Players on different computers must use the same relay to find each other.
 
-The server gives these two settings to browsers. Never supply a secret key, service role key or database password here. Local single-player activity remains available without a project.
+Never give the relay a secret key, service role key or database password: it only needs the publishable key, and `auth.uid()` still comes from each player's own access token. Local single-player activity remains available without a relay. `SWARM_SUPABASE_URL`, `SWARM_SUPABASE_PUBLISHABLE_KEY` and `supabase/.temp/village-client.json` are no longer read.
 
 ## What other players can see
 
@@ -89,7 +89,7 @@ Players see at most 50 messages posted during their current visit and within the
 Before you share the link, check these settings in the Supabase dashboard:
 
 1. **Authentication → Sign In / Providers → Email:** enable it and keep **Confirm email** on.
-2. **Authentication → Attack Protection → CAPTCHA protection:** enable Cloudflare Turnstile and enter its secret key **before** you allow anonymous sign-ins. The client passes the Turnstile token to `signIn`, `signUp` and `guest` as `captchaToken`. With CAPTCHA on, every sign-up, sign-in and anonymous sign-in needs a token.
+2. **CAPTCHA:** set the relay's `TURNSTILE_SECRET` (and `TURNSTILE_HOSTNAMES`) **before** you allow anonymous sign-ins. The client sends the Turnstile token to the relay's guest, sign-in and sign-up endpoints as `captchaToken`, and the relay verifies it before calling Supabase. Keep Supabase's own **Attack Protection → CAPTCHA protection** off, since a token can be used only once. Without `TURNSTILE_SECRET` the relay refuses sign-ins unless `ALLOW_NO_CAPTCHA=1` (development only).
 3. **Authentication → Sign In / Providers → Allow anonymous sign-ins:** turn this on, after CAPTCHA, only if you offer guest chat. Anonymous sign-in is the easiest way to abuse the project: throwaway accounts can evade blocks and, three at a time, mute other players.
 4. **Authentication → Attack Protection → Prevent use of leaked passwords:** on. Set a minimum password length and complexity.
 5. **Authentication → Rate Limits:** review the limits for sign-ups and sign-ins, token refreshes, email sends and **anonymous sign-ins** (per IP address per hour). Lower the anonymous limit well below the default, for example to a handful per hour, since each tab reuses one guest.
@@ -97,7 +97,8 @@ Before you share the link, check these settings in the Supabase dashboard:
 7. **Project Settings → Data API:** expose `public` (and `graphql_public` if you use it). Never expose `village_private`.
 8. **Database → Extensions:** enable `pg_cron` so idle guests are purged daily.
 9. Apply the new migrations with `supabase db push` from a linked checkout, or paste [20261213235000_village_commons_moderation.sql](migrations/20261213235000_village_commons_moderation.sql) and then [20261214000000_village_towns.sql](migrations/20261214000000_village_towns.sql) into the SQL editor. Apply each once, in order, after the first migration.
-10. Hand out only the publishable key. The secret and service-role keys stay on the dashboard.
+10. Give the publishable key only to the relay. The secret and service-role keys stay on the dashboard. If an earlier build shipped the publishable key to browsers, rotate it.
+11. The relay also rate-limits by client IP (auth 10 and RPC 240 per minute); the per-account limits below still apply.
 
 ## Test the database locally
 

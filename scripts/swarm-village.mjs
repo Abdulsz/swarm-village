@@ -3,7 +3,11 @@
 //   swarm-village start [--port N] [--detach] [--if-not-running] [--no-open]
 //   swarm-village stop [--port N]
 //   swarm-village status [--port N]
-//   swarm-village install [--marketplace owner/repo | path] [--keep-hooks]
+//   swarm-village install [--agent claude] [--marketplace owner/repo | path] [--keep-hooks]
+//   swarm-village install --agent codex [--codex-file path] [--port N] [--dry-run]
+//   swarm-village uninstall [--agent claude | codex] [--dry-run]
+//   swarm-village install-codex [--codex-file path] [--port N] [--dry-run]
+//   swarm-village uninstall-codex [--codex-file path] [--dry-run]
 //   swarm-village hook-session-start [--port N]     (run by the plugin's SessionStart hook)
 //   swarm-village install-hooks [--user | --project] [--port N] [--dry-run]
 //   swarm-village uninstall-hooks [--user | --project] [--dry-run]
@@ -13,6 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
@@ -216,16 +221,17 @@ function writeSettings(file, data, existed) {
 const isOurs = (h) => h && h.type === 'http' && typeof h.url === 'string' && OUR_URL.test(h.url);
 
 // Remove our entries; returns how many were removed. Leaves everything else untouched.
-function stripOurs(hooks) {
+function stripOurs(hooks, { matches = isOurs, preserveEmpty = false } = {}) {
   let removed = 0;
   for (const ev of Object.keys(hooks)) {
-    if (!Array.isArray(hooks[ev])) continue;
-    hooks[ev] = hooks[ev].map((group) => {
-      if (!group || !Array.isArray(group.hooks)) return group;
-      const kept = group.hooks.filter((h) => !isOurs(h));
+    if (!Array.isArray(hooks[ev]) || (preserveEmpty && !hooks[ev].length)) continue;
+    hooks[ev] = hooks[ev].flatMap((group) => {
+      if (!group || !Array.isArray(group.hooks)) return [group];
+      const kept = group.hooks.filter((h) => !matches(h));
       removed += group.hooks.length - kept.length;
-      return kept.length === group.hooks.length ? group : { ...group, hooks: kept };
-    }).filter((group) => !(group && Array.isArray(group.hooks) && group.hooks.length === 0));
+      if (!kept.length && (!preserveEmpty || group.hooks.length)) return [];
+      return [kept.length === group.hooks.length ? group : { ...group, hooks: kept }];
+    });
     if (hooks[ev].length === 0) delete hooks[ev];
   }
   return removed;
@@ -266,18 +272,101 @@ function uninstallHooks() {
   if (backup) console.log(c.dim(`  Backup: ${backup}`));
 }
 
+// ---------------------------------------------------------------- Codex command hooks
+const CODEX_EVENTS = ['SessionStart', 'PreToolUse', 'PostToolUse', 'SubagentStart', 'SubagentStop', 'Stop'];
+
+function codexPath() {
+  if (has('--codex-file')) {
+    if (!val('--codex-file') || val('--codex-file').startsWith('--')) fail('Expected a path after --codex-file.');
+    return path.resolve(val('--codex-file'));
+  }
+  return path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'hooks.json');
+}
+
+const quoteSh = (s) => "'" + s.replace(/'/g, "'\\''") + "'";
+// PowerShell also treats the curly quotes U+2018..U+201B as single quotes: double them too.
+const quotePowerShell = (s) => "'" + s.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&') + "'";
+
+function codexCommands(node, script, port, windows) {
+  const args = `--source codex --port ${port}`;
+  if (windows) {
+    const command = `& ${quotePowerShell(node)} ${quotePowerShell(script)} ${args}`;
+    return { command, commandWindows: command };
+  }
+  return { command: `${quoteSh(node)} ${quoteSh(script)} ${args}` };
+}
+
+function isCodexHook(h) {
+  return h?.type === 'command' && [h.command, h.commandWindows].some((s) =>
+    typeof s === 'string' && s.includes('swarm-hook.mjs') && s.includes('--source codex'));
+}
+
+function updateCodexHooks(remove) {
+  const file = codexPath();
+  const { data, existed } = readSettings(file);
+  if (data.hooks === null) fail(`Refusing to edit ${file}: "hooks" is not an object.`);
+  const before = remove ? null : structuredClone(data);
+  const hooks = data.hooks || {};
+  const removed = stripOurs(hooks, { matches: isCodexHook, preserveEmpty: true });
+  if (remove) {
+    if (!removed) { console.log(`No Swarm Village Codex hooks found in ${file} — nothing to remove.`); return; }
+    if (!Object.keys(hooks).length) delete data.hooks;
+  } else {
+    data.hooks = hooks;
+    const script = path.join(ROOT, 'scripts', 'swarm-hook.mjs');
+    const commands = codexCommands(process.execPath, script, port, process.platform === 'win32');
+    for (const ev of CODEX_EVENTS) {
+      if (hooks[ev] !== undefined && !Array.isArray(hooks[ev])) fail(`Refusing to edit ${file}: hooks.${ev} is not an array.`);
+      const handler = { type: 'command', ...commands, timeout: ev === 'SessionStart' ? 10 : 5 };
+      (hooks[ev] ??= []).push({ hooks: [handler] });
+    }
+    if (isDeepStrictEqual(data, before)) {
+      console.log(`Codex hooks already installed — nothing to change in ${file}.`);
+      if (has('--dry-run')) console.log(JSON.stringify(data, null, 2));
+      return;
+    }
+  }
+  if (has('--dry-run')) { console.log(`Would write ${file}:\n` + JSON.stringify(data, null, 2)); return; }
+  const backup = writeSettings(file, data, existed);
+  console.log(remove
+    ? `Removed ${removed} Swarm Village Codex hook entries from ${c.bold(file)}`
+    : `Installed Swarm Village Codex hooks in ${c.bold(file)}`);
+  if (backup) console.log(c.dim(`  Backup: ${backup}`));
+  if (!remove) {
+    console.log('Codex skips new or changed hooks until you trust them: open Codex, run /hooks, review and trust the Swarm Village hooks (Desktop app: Settings > Hooks). Re-trust after reinstalling or moving this package.');
+    console.log('SessionStart starts the village in the background (set SWARM_VILLAGE_NO_START=1 to disable). If the village is not running, hooks do nothing and Codex continues normally.');
+  }
+}
+const installCodex = () => updateCodexHooks(false);
+const uninstallCodex = () => updateCodexHooks(true);
+
 async function status() {
   const h = await health();
   console.log(`${c.gold('Swarm Village')} ${c.dim('v' + PKG.version)}`);
   console.log(`  Server  ${h ? c.green('running') + ` at ${base} ${c.dim(`(pid ${h.pid}, ${h.agents} agents)`)}` : c.dim(`not running on port ${port}`)}`);
   const cfg = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  for (const [label, file] of [['User hooks', path.join(cfg, 'settings.json')], ['Project hooks', path.resolve('.claude', 'settings.json')]]) {
+  for (const [label, file, matches] of [
+    ['User hooks', path.join(cfg, 'settings.json'), isOurs],
+    ['Project hooks', path.resolve('.claude', 'settings.json'), isOurs],
+    ['Codex hooks', codexPath(), isCodexHook],
+  ]) {
     let n = 0, urls = new Set();
     try {
       const s = JSON.parse(fs.readFileSync(file, 'utf8'));
-      for (const groups of Object.values(s.hooks || {})) for (const g of groups || []) for (const hk of g?.hooks || []) if (isOurs(hk)) { n++; urls.add(hk.url); }
+      for (const groups of Object.values(s.hooks || {})) {
+        if (!Array.isArray(groups)) continue;
+        for (const group of groups) {
+          if (!Array.isArray(group?.hooks)) continue;
+          for (const hk of group.hooks) {
+            if (!matches(hk)) continue;
+            n++;
+            if (hk.type === 'http') urls.add(hk.url);
+          }
+        }
+      }
     } catch {}
-    console.log(`  ${label.padEnd(13)} ${n ? c.green(`${n} installed`) + c.dim(` → ${[...urls].join(', ')}`) : c.dim('none')}  ${c.dim(file)}`);
+    const destinations = urls.size ? c.dim(` → ${[...urls].join(', ')}`) : '';
+    console.log(`  ${label.padEnd(13)} ${n ? c.green(`${n} installed`) + destinations : c.dim('none')}  ${c.dim(file)}`);
   }
 }
 
@@ -293,8 +382,15 @@ function help() {
 ${c.bold('Usage')}  npx swarm-village <command> [options]
 
   ${c.gold('install')}           Install the Claude Code plugin (recommended)
+      --agent NAME         claude (default) or codex
       --marketplace SRC    Marketplace repo or path (default ${MARKETPLACE})
       --keep-hooks         Leave older settings-file hooks in place
+  ${c.gold('uninstall')}         Remove settings-file hooks for --agent claude (default) or codex
+  ${c.gold('install-codex')}     Install Codex CLI hooks (same as install --agent codex)
+  ${c.gold('uninstall-codex')}   Remove Codex CLI hooks (same as uninstall --agent codex)
+      --codex-file PATH    Override $CODEX_HOME/hooks.json (default ~/.codex/hooks.json)
+      --port N             Port the hooks report to (default 4747)
+      --dry-run            Preview the Codex hooks file without writing
   ${c.gold('install-hooks')}     Add the Claude Code hooks to settings instead (user settings by default)
       --project            Write to ./.claude/settings.json instead
       --port N             Port the hooks report to (default 4747)
@@ -314,9 +410,18 @@ Quick start:
 `);
 }
 
-const commands = { start, stop, status, simulate, help, install, 'hook-session-start': hookSessionStart, 'install-hooks': installHooks, 'uninstall-hooks': uninstallHooks, '--help': help, '-h': help };
 if (has('--version') || cmd === 'version') { console.log(PKG.version); process.exit(0); }
 if (has('--help') || has('-h')) { help(); process.exit(0); }
+const agent = has('--agent') ? val('--agent') : 'claude';
+if (agent !== 'claude' && agent !== 'codex') fail(`Unknown --agent value: ${agent || '(missing)'}. Expected claude or codex.`);
+const commands = {
+  start, stop, status, simulate, help,
+  install: agent === 'codex' ? installCodex : install,
+  uninstall: agent === 'codex' ? uninstallCodex : uninstallHooks,
+  'install-codex': installCodex, 'uninstall-codex': uninstallCodex,
+  'hook-session-start': hookSessionStart, 'install-hooks': installHooks, 'uninstall-hooks': uninstallHooks,
+  '--help': help, '-h': help,
+};
 const fn = commands[cmd];
 if (!fn) { console.error(c.red(`Unknown command: ${cmd}`)); help(); process.exit(1); }
 await fn();

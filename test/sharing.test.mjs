@@ -1,39 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { multiplayerConfig, contentPolicy } from '../server/multiplayer-config.mjs';
+import { contentPolicy } from '../server/multiplayer-config.mjs';
 
 globalThis.matchMedia = () => ({ matches: false });
 const { construction } = await import('../public/js/sharing.js');
 delete globalThis.matchMedia;
 
-const url = 'https://abcdefghijklmnopqrst.supabase.co';
-const key = 'sb_publishable_' + 'x'.repeat(24);
-
-test('browser settings are opt-in and restricted to a publishable key and one project', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'village-public-config-'));
-  t.after(() => rmSync(dir, { recursive: true }));
-  const path = join(dir, 'config.json');
-  assert.equal(multiplayerConfig(path, {}), null);
-  writeFileSync(path, 'bad json');
-  assert.equal(multiplayerConfig(path, {}), null);
-  writeFileSync(path, '\uFEFF' + JSON.stringify({ url, key, private: 'never send' }));
-  assert.deepEqual(multiplayerConfig(path, {}), { url, key });
-  // A partial or invalid environment override must not select a fallback project.
-  const config = (u, k) => multiplayerConfig(path, { SWARM_SUPABASE_URL: u, SWARM_SUPABASE_PUBLISHABLE_KEY: k });
-  for (const invalid of [undefined, '', key + ' extra', 'sb_secret_' + 'x'.repeat(30), 'eyJ.fake.jwt']) {
-    assert.equal(config(url, invalid), null);
-  }
-  for (const invalid of [undefined, url + '.example.org', url + '/rest', url.replace('https:', 'http:'), url + '; *']) {
-    assert.equal(config(invalid, key), null);
-  }
-  assert.deepEqual(config(url, key), { url, key });
+test('the local page never connects to a remote origin, with or without multiplayer', () => {
   const directive = profile => contentPolicy(4760, profile).split('; ').find(s => s.startsWith('connect-src'));
-  assert.equal(directive({ url, key }), directive(null) + ' ' + url);
+  assert.equal(directive({ relay: '/relay' }), directive(null));
   assert.doesNotMatch(directive(null), /https:|supabase|\*/);
-  assert.doesNotMatch(contentPolicy(4760, { url, key }), /sb_publishable_/);
 });
 
 test('construction is pinned to an explicit session and never includes agent text or identifiers', () => {
