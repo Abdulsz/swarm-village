@@ -32,12 +32,14 @@ export class UI {
     $('panel-close').onclick = () => ctx.select(null);
     $('roster-toggle').onclick = () => { const r = $('roster'); r.classList.toggle('collapsed'); $('roster-toggle').setAttribute('aria-expanded', !r.classList.contains('collapsed')); };
     if (window.matchMedia('(max-width: 820px)').matches) { $('roster').classList.add('collapsed'); $('roster-toggle').setAttribute('aria-expanded', 'false'); }
-    $('btn-clear').onclick = () => fetch('/api/clear', { method: 'POST' });
+    // The public site has no local server: never call /api there.
+    const local = !ctx.web;
+    $('btn-clear').onclick = () => local && fetch('/api/clear', { method: 'POST' });
     $('roster-list').addEventListener('click', (e) => { const li = e.target.closest('[data-id]'); if (li) { ctx.select(li.dataset.id); ctx.focusAgent(li.dataset.id); } });
     $('roster-list').addEventListener('pointerover', (e) => { const li = e.target.closest('[data-id]'); if (li) ctx.hover(li.dataset.id, true, true); });
     $('roster-list').addEventListener('pointerout', (e) => { const li = e.target.closest('[data-id]'); if (li) ctx.hover(li.dataset.id, false, true); });
     $('p-heroes').addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-hero]'); if (!b || !this.selected || this.selected === 'orchestrator') return;
+      const b = e.target.closest('button[data-hero]'); if (!local || !b || !this.selected || this.selected === 'orchestrator') return;
       fetch('/api/avatar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId: this.selected, avatar: b.dataset.hero, applyToType: $('p-hero-type').checked }) });
     });
     $('p-whisper-send').onclick = () => this.sendWhisper();
@@ -180,7 +182,7 @@ export class UI {
 
   async sendWhisper() {
     const ta = $('p-whisper'), text = ta.value.trim();
-    if (!text || !this.selected) return;
+    if (this.ctx.web || !text || !this.selected) return;
     const id = this.selected;
     const btn = $('p-whisper-send'); btn.disabled = true;
     this.whisperError('');

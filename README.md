@@ -8,16 +8,22 @@ Your agents and the hook server run on your computer. Optional **Harbor** multip
 
 ## Quick start
 
-Use Node.js 22 or later for this checkout. Run `npm ci` and `npm start` to open the current build. Claude Code is needed only for real agent events. To connect it to this build, run `node bin/swarm-village.mjs install-hooks`.
+Use Node.js 22 or later for this checkout. Run `npm ci` and `npm start` to open the current build. Claude Code is needed only for real agent events. To connect it to this build, run `node scripts/swarm-village.mjs install-hooks`.
 
-For the version published to npm, use these commands.
+Install it as a Claude Code plugin. You need Node.js on your PATH.
 
 ```sh
-npx swarm-village install-hooks   # add the hooks to ~/.claude/settings.json
-npx swarm-village start           # start the village and open it in your browser
+claude plugin marketplace add Abdulsz/swarm-village
+claude plugin install swarm-village@swarm-village
 ```
 
-Start a new Claude Code session and give it work that uses subagents. The heroes will appear.
+Inside a session, `/plugin marketplace add Abdulsz/swarm-village` followed by `/plugin install swarm-village@swarm-village` does the same. `npx swarm-village install` runs both commands for you and removes hooks left by an older `install-hooks`.
+
+Start a new Claude Code session. The plugin starts the village in the background and opens it in your browser the first time. Afterwards it lives at <http://127.0.0.1:4747>. Give the session work that uses subagents and the heroes will appear.
+
+Without the plugin system, `npx swarm-village install-hooks` writes the same hooks to `~/.claude/settings.json`, and `npx swarm-village start` starts the village.
+
+Organisations that restrict hook URLs with `allowedHttpHookUrls` need to allow `http://127.0.0.1:4747/*`.
 
 To try it without Claude Code, run `npx swarm-village simulate 12 --loop` in a second terminal while the village is running.
 
@@ -40,10 +46,51 @@ Light and weather preferences stay in this browser. The moving water, dolphin ju
 
 The client checks for activity about every two seconds. Discovery refreshes every ten seconds while open. A disconnected host expires after 30 seconds. Use one active tab per account. Multiplayer works without anyone exposing their local server to the internet.
 
+## Public web version
+
+The public harbor is a static copy of the village that anyone can open from a link to chat with other builders, for example while their subagents run. It talks only to your Supabase project. Agent activity stays on each builder's computer: the public site has no hook server, never opens a WebSocket, never calls `/api/*`, and its Content Security Policy only allows connections to the Supabase origin (no `ws:` and no `localhost`). Visitors see the island, the harbor and chat; the roster, sessions, agent stats and live guild construction are hidden.
+
+### Build
+
+```sh
+SWARM_SUPABASE_URL=https://<project-ref>.supabase.co \
+SWARM_SUPABASE_PUBLISHABLE_KEY=sb_publishable_... \
+npm run build:web
+```
+
+This writes `dist-web/` (static files, `/vendor/pixi.mjs`, `/vendor/supabase.js`, `/config.json` and a `_headers` file) and updates `vercel.json` in the repository root. Without the variables the build reads `supabase/.temp/village-client.json`. It fails if the settings are missing or invalid, and refuses anything except a `sb_publishable_…` key. `config.json` contains only `mode`, `url`, `key` and, if set, `captchaSiteKey`.
+
+| Variable | Purpose |
+| --- | --- |
+| `SWARM_SUPABASE_URL` | Project origin, `https://<project-ref>.supabase.co` |
+| `SWARM_SUPABASE_PUBLISHABLE_KEY` | The project's publishable browser key |
+| `SWARM_CAPTCHA_SITE_KEY` | Optional Cloudflare Turnstile site key. Adds the widget to guest chat, sign-in and sign-up, and allows `challenges.cloudflare.com` in the policy |
+
+The security headers are the same everywhere: a strict CSP (`'unsafe-eval'` is kept only because PixiJS compiles shader code at runtime), HSTS, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, a `Permissions-Policy` that denies camera, microphone and geolocation, and `Cross-Origin-Opener-Policy: same-origin`.
+
+### Deploy
+
+The site must be served from the root of its domain.
+
+- **Vercel:** import the repository. `vercel.json` sets the build command, the `dist-web` output and the headers. Set the variables above in the project settings. Vercel reads `vercel.json` before building, so run `npm run build:web` locally with the same settings and commit `vercel.json` whenever the Supabase project or captcha key changes; a build on Vercel with a stale `vercel.json` fails instead of serving the wrong policy.
+- **Netlify / Cloudflare Pages:** build command `npm run build:web`, publish directory `dist-web`, and the same variables. Both apply `dist-web/_headers`.
+
+### Supabase dashboard
+
+1. **Authentication → URL Configuration:** set **Site URL** to the public domain (`https://harbor.example.com`) and add it to **Redirect URLs**, so confirmation emails return to the public site.
+2. **Authentication → Providers → Email:** keep **Confirm email** on.
+3. **Authentication → Attack Protection:** enable **CAPTCHA protection** with Cloudflare Turnstile, using the secret key of the same Turnstile widget whose site key is in `SWARM_CAPTCHA_SITE_KEY`. Add your public domain to the widget's hostnames. Once CAPTCHA is required, local villages need the key too: set `SWARM_CAPTCHA_SITE_KEY` for the local server and add `localhost` and `127.0.0.1` to the widget's hostnames.
+4. Allow anonymous sign-ins if you want guest chat without an account.
+
+### Invite links
+
+While your island is open, **Copy invite link** in the harbor copies `https://<public site>/#visit=<island id>`. The island id is in the URL fragment, so it is never sent to a server. Opening the link loads the public harbor, and after signing in or joining as a guest you sail to that island. In the local village the button appears only when `SWARM_PUBLIC_URL` is set to the public site's `https://` address.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `install` | Installs the Claude Code plugin from the `Abdulsz/swarm-village` marketplace (or `--marketplace <repo or path>`), then removes older settings-file hooks unless you pass `--keep-hooks`. Falls back to `install-hooks` when the `claude` CLI is missing. |
 | `install-hooks` | Adds the hooks to your user settings (`~/.claude/settings.json`). Use `--project` to write `./.claude/settings.json` instead, `--port N` to change the port and `--dry-run` to preview the change. Your settings file is backed up first, and an existing install is replaced, never duplicated. |
 | `uninstall-hooks` | Removes only the hook entries Swarm Village added and leaves everything else as it was. |
 | `start` | Starts the server on `127.0.0.1:4747` and opens the village. Add `--detach` to run it in the background, `--no-open` to skip the browser, or `--if-not-running` to do nothing if a village is already up. |
@@ -77,12 +124,15 @@ Claude Code [hooks](https://code.claude.com/docs/en/hooks) of type `http` send e
 | `SWARM_VILLAGE_HOME` | `~/.swarm-village` | Where prefs, logs and pid files go |
 | `SWARM_SUPABASE_URL` | unset | Optional project URL, such as `https://<project-ref>.supabase.co` |
 | `SWARM_SUPABASE_PUBLISHABLE_KEY` | unset | Public browser key for the same project |
+| `SWARM_PUBLIC_URL` | unset | `https://` address of your public harbor, used for invite links |
+| `SWARM_CAPTCHA_SITE_KEY` | unset | Cloudflare Turnstile site key, if the Supabase project requires CAPTCHA |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Where `install-hooks` finds your user settings |
 
 ## Uninstall
 
 ```sh
-npx swarm-village uninstall-hooks
+claude plugin uninstall swarm-village@swarm-village   # plugin install
+npx swarm-village uninstall-hooks                     # settings-file install
 ```
 
 ## Licence

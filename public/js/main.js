@@ -10,11 +10,15 @@ import { AgentView } from './agents.js';
 import { Islands } from './islands.js';
 import { Harbor } from './harbor.js';
 import { UI } from './ui.js';
+import { loadRuntime } from './runtime.js';
 
 const $ = (id) => document.getElementById(id);
 const setLoad = (s) => { $('load-sub').textContent = s; };
 
 // ------------------------------------------------------------------ boot
+const runtime = await loadRuntime();
+// The public site is only a harbor: agent HUD hidden, no local server to talk to.
+document.body.classList.toggle('web', runtime.web);
 await Promise.race([Promise.all(['700 14px Cinzel', '800 14px Cinzel', '700 12px "Nunito Sans"', '800 12px "Nunito Sans"'].map((f) => document.fonts.load(f))), new Promise((r) => setTimeout(r, 2500))]);
 const app = new Application();
 await app.init({ resizeTo: window, preference: 'webgl', backgroundAlpha: 0, antialias: true, resolution: Math.min(devicePixelRatio || 1, 2), autoDensity: true });
@@ -91,7 +95,7 @@ function lookAt(x, y, z = zoom, animate = true) {
   camTween = { x0: camera.x, y0: camera.y, z0: zoom, x1: tx, y1: ty, z1: z, t: 0 };
 }
 const panelOpen = () => !$('panel').classList.contains('hidden');
-const rosterOpen = () => !document.body.classList.contains('visiting') && innerWidth > 820 && !$('roster').classList.contains('collapsed');
+const rosterOpen = () => !runtime.web && !document.body.classList.contains('visiting') && innerWidth > 820 && !$('roster').classList.contains('collapsed');
 function fitTown(animate) {
   const z = Math.max(.42, Math.min(1, innerWidth / 2100, innerHeight / 1600));
   lookAt(0, innerWidth <= 820 ? 65 : 142, z, animate);
@@ -141,7 +145,7 @@ const retired = new Set();
 const dict = (o) => Object.assign(Object.create(null), o);
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ctx = {
-  world, layers: L, art, fx, views, agents: dict(), sessions: dict(), currentSession: null, selectedId: null, hoverId: null,
+  web: runtime.web, world, layers: L, art, fx, views, agents: dict(), sessions: dict(), currentSession: null, selectedId: null, hoverId: null,
   dragged: () => dragMoved,
   hover(id, on, fromRoster) {
     ctx.hoverId = on ? id : null;
@@ -163,11 +167,11 @@ const islands = new Islands({
   onMove: (x, y) => harbor.client?.move(x, y),
   onProject: () => harbor.open('chat'),
 });
-const harbor = new Harbor(ctx, islands, () => ui.tip(null));
+const harbor = new Harbor(ctx, islands, () => ui.tip(null), runtime);
 window.__village = ctx; window.__app = app;
-cit.on('pointerover', () => { if (!harbor.away) ui.tip('orchestrator'); });
+cit.on('pointerover', () => { if (!harbor.away && !runtime.web) ui.tip('orchestrator'); });
 cit.on('pointerout', () => ui.tip(null));
-cit.on('pointertap', () => { if (!dragMoved) { if (harbor.away) harbor.open('chat'); else ctx.select('orchestrator'); } });
+cit.on('pointertap', () => { if (!dragMoved) { if (harbor.away) harbor.open('chat'); else if (runtime.web) harbor.open(); else ctx.select('orchestrator'); } });
 $('session-select').addEventListener('change', (e) => { ctx.currentSession = e.target.value; syncViews(); });
 // many hook events per frame during a big swarm: rebuild views/roster at most once per frame
 let syncQueued = false;
@@ -213,6 +217,7 @@ setInterval(() => { const cut = Date.now() - 60000; while (toolTimes.length && t
 
 let booted = false;
 function connect() {
+  if (runtime.web) { $('conn').className = 'conn visitor'; $('conn-text').textContent = 'Visitor'; $('session-name').textContent = 'Public harbor'; return; }
   const ws = new WebSocket(`ws://${location.host}/ws`);
   const conn = $('conn'), ct = $('conn-text');
   ws.onopen = () => { conn.className = 'conn live'; ct.textContent = 'Live'; };
@@ -265,6 +270,7 @@ function connect() {
 // ------------------------------------------------------------------ main loop
 fitTown(false);
 connect();
+if (runtime.web || harbor.invite) harbor.open();
 setTimeout(() => $('loading').classList.add('out'), 250);
 setTimeout(() => $('loading').remove(), 1100);
 

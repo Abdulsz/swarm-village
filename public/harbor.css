@@ -151,3 +151,37 @@
   #harbor header img { display: none; }
   #harbor :is(nav,footer) { padding-block: 0; }
 }
+
+/* Guest chat is the one-click path; accounts (for hosting) sit behind a disclosure. */
+#harbor #h-account { margin-top: 18px; border-top: 1px solid var(--line-soft); padding-top: 12px; }
+#harbor #h-account summary { cursor: pointer; font-weight: 700; color: var(--gold-hi); }
+#harbor #h-account > button { width: 100%; margin-top: 14px; }
+#harbor #h-captcha { margin-top: 14px; min-height: 65px; }
+#harbor #harbor-web { padding: 10px 18px; margin: 0; border-bottom: 1px solid var(--line-soft); color: #e6dcc0; font-size: 13px; }
+#harbor #harbor-web a { color: var(--gold-hi); }
+
+/* Public site: no local agents, so none of the agent HUD. */
+.conn.visitor i { background: #8fd3ff; box-shadow: 0 0 8px #8fd3ff; }
+body.web :is(#roster, .stats, #session-select, #panel, #chronicle, #toasts, #h-live-wrap, #h-sharing) { display: none !important; }
+
+/* Commons, one-to-one matching */
+#h-commons, #h-pair-cta { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 12px; margin-bottom: 10px; border: 1px solid var(--line-soft); border-radius: 12px; background: #0e2f3a66; }
+#h-commons > div, #h-pair-cta > div { display: grid; }
+#h-commons strong, #h-pair-cta strong { color: var(--gold-hi); }
+#h-commons small, #h-pair-cta small { color: var(--ink-2); font-size: 13px; }
+#h-partner { display: flex; gap: 12px; align-items: center; }
+#h-partner img { width: 52px; height: 68px; object-fit: contain; }
+#h-partner h3 { margin: 0; }
+#h-pair-state { margin: 2px 0 0; color: var(--ink-2); }
+#h-pair-messages { list-style: none; margin: 10px 0; padding: 0; max-height: 300px; overflow-y: auto; }
+#h-pair-messages li { padding: 4px 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
+#h-pair-messages strong { color: var(--gold-hi); }
+#h-pair-messages strong.mine { color: #86e5c2; }
+#h-pair-compose { display: flex; gap: 8px; align-items: center; }
+#harbor #h-pair-compose #h-pair-message { margin: 0; flex: 1; }
+#h-pair-compose button { flex: none; }
+#h-pair-actions { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
+#h-players li button.kick { color: #ffb4a8; }
+#h-partner-busy, #h-players small.busy { color: #b0e9f8; font-size: 13px; margin: 2px 0 0; }
+#h-players li strong + small.busy { margin-left: 6px; }
+#h-partner > div { flex: 1; }

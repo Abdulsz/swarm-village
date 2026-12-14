@@ -1,6 +1,7 @@
 import { HEROES } from './config.js';
-import { Multiplayer } from './multiplayer.js';
+import { Multiplayer, COMMONS } from './multiplayer.js';
 import { construction } from './sharing.js';
+import { inviteFromHash, inviteLink } from './runtime.js';
 
 const $ = id => document.getElementById(id);
 const node = (tag, text) => {
@@ -21,9 +22,29 @@ function portrait(avatar) {
   return image;
 }
 
+const OFFLINE_KEY = 'swarm-village-offline';
+const remembered = () => { try { return localStorage.getItem(OFFLINE_KEY) === '1'; } catch { return false; } };
+const remember = on => { try { on ? localStorage.setItem(OFFLINE_KEY, '1') : localStorage.removeItem(OFFLINE_KEY); } catch {} };
+
+// Town sharing defaults on; the choice is kept per browser.
+const TOWN_KEY = 'swarm-village-share-town';
+const townPref = () => { try { return localStorage.getItem(TOWN_KEY) !== 'off'; } catch { return true; } };
+const busyText = busy => !busy ? '' : busy.working
+  ? '⚒ ' + busy.working + (busy.working === 1 ? ' agent working' : ' agents working')
+  : busy.total ? 'All quests done' : 'Quiet town';
+
+const REFUSED = {
+  banned: 'The host removed you from that island. Try again later.',
+  full: 'That place is full right now. Try again in a moment.',
+  unavailable: 'That island is no longer open.',
+};
+
 export class Harbor {
-  constructor(ctx, islands, clearTip) {
+  constructor(ctx, islands, clearTip, runtime) {
     this.ctx = ctx;
+    this.runtime = runtime;
+    this.invite = inviteFromHash();
+    $('harbor-web').hidden = !runtime.web;
     this.islands = islands;
     this.clearTip = clearTip;
     this.panel = $('harbor');
@@ -46,23 +67,63 @@ export class Harbor {
     this.tabs.forEach(tab => tab.onclick = () => this.page(tab.dataset.view));
     $('z-harbor').onclick = () => this.panel.hidden ? this.open() : this.close();
     $('harbor-close').onclick = () => this.close();
-    $('harbor-project').onclick = () => this.open('chat');
-    $('harbor-home').onclick = () => this.travel(this.profile.id);
+    $('harbor-project').onclick = () => this.open(this.peek ? undefined : 'chat');
+    $('harbor-home').onclick = () => this.peek ? this.endPeek() : this.travel(this.profile.id);
+    // The public site has no agents, so there is no town to share from it.
+    this.shareTown = !runtime.web && townPref();
+    $('h-town-wrap').hidden = $('h-town-note').hidden = !!runtime.web;
+    $('h-town').checked = this.shareTown;
+    $('h-town').onchange = () => {
+      this.shareTown = $('h-town').checked;
+      try { localStorage.setItem(TOWN_KEY, this.shareTown ? 'on' : 'off'); } catch {}
+      this.townSent = undefined;
+      // Stopping is never throttled; a new share goes out with the next 4-second tick.
+      if (!this.shareTown) this.publishTown();
+    };
+    $('h-partner-town').onclick = () => this.match?.partner && this.viewTown(this.match.partner.id);
+    setInterval(() => { this.publishTown(); this.refreshTown(); }, 4000);
     $('h-new').onclick = () => this.signup(!this.registering);
     $('h-login').onsubmit = event => {
       event.preventDefault();
       this.run(async () => {
         const method = this.registering ? 'signUp' : 'signIn';
-        const result = await this.client[method]($('h-email').value.trim(), $('h-password').value);
-        $('h-password').value = '';
+        const token = this.captchaToken();
+        let result;
+        try { result = await this.client[method]($('h-email').value.trim(), $('h-password').value, token); }
+        finally { $('h-password').value = ''; this.resetCaptcha(); }
         if (result.confirmation) {
           this.signup(false);
           this.info('Confirm your email, then return here to sign in.');
         } else await this.join(result);
       });
     };
+    $('h-guest').onclick = () => this.run(async () => {
+      if (typeof this.client?.guest !== 'function') throw new Error('Guest chat is not available in this version yet.');
+      const token = this.captchaToken();
+      let result;
+      try { result = await this.client.guest($('h-guest-name').value.trim() || undefined, token); }
+      finally { this.resetCaptcha(); }
+      await this.join(result);
+    });
+    // Enter in the name field means "chat as guest", not the account form's submit.
+    $('h-guest-name').onkeydown = event => {
+      if (event.key === 'Enter') { event.preventDefault(); $('h-guest').click(); }
+    };
     $('h-open').onchange = () => this.sharingOptions();
-    $('h-live').onchange = () => { this.draftSession = $('h-live').checked ? this.ctx.currentSession : null; };
+    // The public site has no agents: live construction is a local-only feature.
+    $('h-live').onchange = () => { this.draftSession = !runtime.web && $('h-live').checked ? this.ctx.currentSession : null; };
+    $('h-invite').onclick = async () => {
+      const link = inviteLink(this.runtime.publicUrl, this.id);
+      if (!link) return;
+      try { await navigator.clipboard.writeText(link); this.info('Invite link copied. It works while your island is open.'); }
+      catch { this.info('Copy this invite link: ' + link); }
+    };
+    window.addEventListener('hashchange', () => {
+      const id = inviteFromHash();
+      if (!id) return;
+      this.invite = id;
+      if (this.profile) this.run(() => this.follow()); else this.open();
+    });
     $('h-profile').onsubmit = event => {
       event.preventDefault();
       this.run(() => this.save());
@@ -91,6 +152,35 @@ export class Harbor {
       this.send($('h-message').value);
     };
     for (const item of $('h-emotes').children) item.onclick = () => this.send(item.dataset.emote, true);
+    $('h-commons-join').onclick = () => this.room?.island.id === COMMONS ? this.page('chat') : this.travel(COMMONS);
+    // Opting out leaves every room and the match queue and stops polling entirely.
+    $('h-presence').onclick = () => this.run(async () => {
+      if (this.unavailable) return this.online();
+      this.unavailable = true;
+      remember(true);
+      this.endPeek();
+      await this.client.disconnect();
+      this.room = null;
+      this.syncMatch(null);
+      this.islands.sync({ self: null });
+      $('voyage').hidden = true;
+      document.body.classList.remove('visiting');
+      this.page('offline-chat');
+    });
+    $('h-online').onclick = () => this.run(() => this.online());
+    $('h-pair-go').onclick = () => { this.page('match'); this.pair('match'); };
+    $('h-pair-find').onclick = () => this.pair('match');
+    $('h-pair-skip').onclick = () => this.pair('skip');
+    $('h-pair-leave').onclick = () => this.pair('unmatch');
+    $('h-pair-block').onclick = () => this.match?.partner && this.block(this.match.partner);
+    $('h-pair-compose').onsubmit = event => {
+      event.preventDefault();
+      const text = $('h-pair-message').value;
+      this.run(async () => {
+        await this.client.sayToPartner(text);
+        if ($('h-pair-message').value === text) $('h-pair-message').value = '';
+      });
+    };
     window.addEventListener('keydown', event => {
       if (event.key === 'Escape' && !this.panel.hidden) this.close();
     });
@@ -101,7 +191,10 @@ export class Harbor {
     setInterval(() => this.publish(), 4000);
   }
 
-  get away() { return !!this.room && this.room.island.id !== this.id; }
+  // Away means the scene shows someone else's island. The Commons is chat-only, so
+  // a builder there keeps watching their own village and agents.
+  get away() { return !!this.room && this.room.island.id !== this.id && !this.lobby; }
+  get lobby() { return this.room?.island.id === COMMONS; }
 
   async run(action) {
     if (this.busy) return;
@@ -137,12 +230,13 @@ export class Harbor {
     this.panel.hidden = false;
     $('z-harbor').setAttribute('aria-expanded', 'true');
     $('harbor-close').focus({ preventScroll: true });
-    if (this.profile) return this.page(view || (this.away || this.unread ? 'chat' : 'explore'));
+    if (this.profile && this.unavailable) return this.page('offline-chat');
+    if (this.profile) return this.page(view || (this.away || this.lobby || this.unread ? 'chat' : 'explore'));
     if (this.id || this.busy) return;
     this.run(async () => {
       this.status();
       if (!this.client) {
-        const config = await fetch('/api/multiplayer', { cache: 'no-store' }).then(r => r.json()).catch(() => null);
+        const config = this.runtime.multiplayer;
         if (!config || !window.supabase) return this.page('offline');
         this.client = new Multiplayer(config, {
           onSnapshot: room => this.sync(room),
@@ -157,6 +251,7 @@ export class Harbor {
       this.page('login');
       const result = await this.client.resume();
       if (result) await this.join(result);
+      else if (this.invite) this.info('Join the chat to visit the island you were invited to.');
     });
   }
 
@@ -165,6 +260,7 @@ export class Harbor {
     this.panel.hidden = true;
     $('z-harbor').setAttribute('aria-expanded', 'false');
     $('h-password').value = '';
+    this.chatting();
     $('z-harbor').focus({ preventScroll: true });
   }
 
@@ -180,19 +276,32 @@ export class Harbor {
       $('h-messages').scrollTop = $('h-messages').scrollHeight;
     }
     if (view === 'profile') this.edit();
+    if (view === 'login') this.loadCaptcha();
+    if (view === 'match') { this.pairUnread = false; this.renderMatch(); }
+    this.chatting();
     this.status();
   }
 
+  // Poll quickly only while a conversation is on screen; Supabase bills every call.
+  chatting() {
+    this.client?.setChatOpen?.(!this.panel.hidden && ['chat', 'match'].includes(this.current));
+  }
+
   status() {
-    const open = this.profile?.is_open;
-    $('harbor-tabs').hidden = !this.profile;
+    const open = this.profile?.is_open && !this.guest;
+    $('harbor-tabs').hidden = !this.profile || !!this.unavailable;
+    $('h-presence').hidden = !this.profile;
+    $('h-presence').textContent = this.unavailable ? 'Go online' : 'Appear offline';
     $('h-out').hidden = !this.id;
     $('h-lock').hidden = !open;
+    $('h-invite').hidden = !open || !this.runtime.publicUrl;
     $('harbor-status').textContent = this.stale ? 'Reconnecting…' : this.profile
-      ? this.profile.name + (open ? ' · Open to visitors' : ' · Private island') : 'Multiplayer';
+      ? this.profile.name + (this.guest ? ' · Guest' : open ? ' · Open to visitors' : ' · Private island') : 'Multiplayer';
     $('z-harbor').classList.toggle('hosting', !!open);
     $('z-harbor').classList.toggle('unread', !!this.unread);
     document.querySelector('[data-view="chat"]').textContent = this.unread ? 'Chat •' : 'Chat';
+    document.querySelector('[data-view="match"]').textContent = this.pairUnread ? '1:1 •' : '1:1';
+    $('z-harbor').classList.toggle('unread', !!(this.unread || this.pairUnread));
   }
 
   signup(on) {
@@ -205,24 +314,88 @@ export class Harbor {
     this.info('');
   }
 
-  async join({ id, profile }) {
+  async join({ id, profile, isGuest }) {
     // A returning browser must never re-open a previously shared island by itself.
     if (profile?.is_open) profile = await this.client.save({ ...profile, is_open: false });
     this.id = id;
+    this.guest = !!isGuest;
     this.profile = profile;
     $('h-login').reset();
     if (!profile) return this.page('profile');
     this.page('explore');
-    await this.client.visit(id);
+    // A builder who chose to appear offline stays offline after a reload.
+    if (remembered() && !this.invite) {
+      this.unavailable = true;
+      return this.page('offline-chat');
+    }
+    if (this.invite) {
+      remember(false);
+      await this.client.visit(id);
+      await this.follow();
+    } else if (this.guest || this.runtime.web) {
+      // Visitors came to talk: drop them straight into the always-open lobby.
+      await this.client.commons();
+      this.page('chat');
+    } else await this.client.visit(id);
+  }
+
+  // Sail to the island from an invite link (#visit=<id>), then drop the fragment.
+  async follow() {
+    const target = this.invite;
+    this.invite = null;
+    if (inviteFromHash()) history.replaceState(null, '', location.pathname + location.search);
+    if (!target || target === this.id) return;
+    const room = await this.client.visit(target);
+    if (room?.island.id !== target) return this.info('The island you were invited to is not open right now.');
+    this.close();
+    this.notice('Visiting ' + room.island.name + ' · Click a path to walk or a guild hall to see the project.');
+  }
+
+  // Cloudflare Turnstile, only when the project requires CAPTCHA. One token per attempt.
+  loadCaptcha() {
+    const sitekey = this.runtime.captchaSiteKey;
+    if (!sitekey || this.widget !== undefined) return;
+    this.widget = null;
+    $('h-captcha').hidden = false;
+    const script = node('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.onload = () => {
+      this.widget = window.turnstile.render($('h-captcha'), {
+        sitekey, theme: 'dark',
+        callback: token => { this.token = token; },
+        'expired-callback': () => { this.token = null; },
+        'error-callback': () => { this.token = null; },
+      });
+    };
+    script.onerror = () => this.error(new Error('The captcha check could not load. Allow challenges.cloudflare.com and reload.'));
+    document.head.append(script);
+  }
+
+  captchaToken() {
+    if (!this.runtime.captchaSiteKey) return undefined;
+    if (!this.token) throw new Error('Complete the captcha check first.');
+    return this.token;
+  }
+
+  resetCaptcha() {
+    this.token = null;
+    if (this.widget != null) window.turnstile?.reset(this.widget);
   }
 
   offline() {
+    this.endPeek();
+    this.townSent = undefined;
     const visiting = this.away;
     this.id = this.profile = this.room = this.sharing = null;
+    this.guest = false;
     this.destinations = [];
     this.muted.clear();
     this.seen.clear();
-    this.unread = this.stale = false;
+    this.unread = this.stale = this.pairUnread = this.unavailable = false;
+    this.match = null;
+    this.pairKey = null;
+    $('h-pair-message').value = '';
+    $('h-pair-messages').replaceChildren();
     this.memberKey = this.messageKey = this.listKey = null;
     $('h-list').replaceChildren();
     $('h-ports').replaceChildren();
@@ -245,7 +418,9 @@ export class Harbor {
     const p = this.profile;
     for (const key of ['name', 'title', 'description', 'url']) $('h-' + key).value = p?.[key] || '';
     for (const input of $('h-heroes').querySelectorAll('input')) input.checked = input.value === (p?.avatar || 'captain');
-    $('h-open').checked = !!p?.is_open;
+    // Guests can chat and visit but cannot host an island.
+    $('h-open-wrap').hidden = !!this.guest;
+    $('h-open').checked = !this.guest && !!p?.is_open;
     this.draftSession = this.sharing?.session;
     $('h-live').checked = !!this.draftSession;
     this.sharingOptions();
@@ -262,8 +437,8 @@ export class Harbor {
   }
 
   async save() {
-    const open = $('h-open').checked;
-    const session = open && $('h-live').checked ? this.draftSession : null;
+    const open = !this.guest && $('h-open').checked;
+    const session = !this.runtime.web && open && $('h-live').checked ? this.draftSession : null;
     if (session && session !== this.ctx.currentSession) throw new Error('Session changed. Reselect live construction to share the current session.');
     const buildings = construction(this.ctx, session);
     const profile = await this.client.save({
@@ -277,7 +452,8 @@ export class Harbor {
     this.status();
     if (!this.away) await this.client.visit(this.id);
     this.page('explore');
-    this.info(open ? 'Your island is open to visitors.' : 'Your island is private.');
+    this.info(open ? 'Your island is open to visitors.' : this.guest ? 'Traveler saved.' : 'Your island is private.');
+    if (this.invite) await this.follow();
   }
 
   async publish() {
@@ -325,12 +501,15 @@ export class Harbor {
     if (!this.listKey) this.chart([]);
     this.listing = true;
     try {
-      const villages = await this.client.list();
+      const [villages, commons] = await Promise.all([this.client.list(), this.client.commonsStatus().catch(() => null)]);
       if (id !== this.id) return;
+      if (commons) $('h-commons-count').textContent = commons.players
+        ? commons.players + (commons.players === 1 ? ' builder chatting' : ' builders chatting') : 'Be the first to say hello';
+      $('h-commons-join').textContent = this.room?.island.id === COMMONS ? 'Chat' : 'Join';
       // Heartbeat order changes every poll. Keep the chart stable while browsing.
       villages.sort((a, b) => a.id.localeCompare(b.id));
       this.destinations = villages;
-      $('h-empty').textContent = 'No other islands are open right now. Invite a friend to sign in and open their island.';
+      $('h-empty').textContent = 'No other islands are open right now. Join the Commons or find someone to chat with one-to-one.';
       $('h-empty').hidden = villages.length > 0;
       $('h-random').hidden = villages.length < 2;
       const key = JSON.stringify([this.room?.island.id, villages]);
@@ -359,21 +538,24 @@ export class Harbor {
       const room = await this.client.visit(id);
       if (!room) return;
       if (room.island.id !== id) {
-        this.info('That island is no longer open.');
+        this.info(REFUSED[room.refused] || 'That island is no longer open.');
         return;
       }
+      if (id === COMMONS) return this.page('chat');
       this.close();
       if (this.away) this.notice('Visiting ' + room.island.name + ' · Click a path to walk or a guild hall to see the project.');
     });
   }
 
   sync(room) {
-    const { island, players, messages, hosting } = room;
+    const { island, players, messages, hosting, refused, match } = room;
+    if (refused && !this.busy) this.notice(REFUSED[refused] || REFUSED.unavailable);
+    this.syncMatch(match ?? null);
     const changed = this.room?.island.id !== island.id;
     const wasAway = this.away;
     this.stale = false;
     this.room = room;
-    if (!this.away) this.profile = island;
+    if (island.id === this.id) this.profile = island;
     if (hosting === false) {
       this.profile.is_open = false;
       this.sharing = null;
@@ -385,18 +567,18 @@ export class Harbor {
       this.unread = false;
       $('h-message').value = '';
       $('h-members').open = false;
-      $('voyage').hidden = !this.away;
-      document.body.classList.toggle('visiting', this.away);
-      if (wasAway && !this.away && !this.busy) this.notice('That island closed. You’re back home.');
+      this.voyage();
+      if (wasAway && !this.away && !this.lobby && !this.busy && !refused) this.notice('That island closed. You’re back home.');
       if (this.current === 'chat') this.info('');
       if (this.current === 'explore') {
         this.chart(this.destinations);
         if (!this.panel.hidden && wasAway) this.discover();
       }
     }
-    $('harbor-host').textContent = island.name;
-    this.islands.sync({ self: this.profile, players, visiting: this.away ? island : null });
-    if (changed) this.islands.focusSelf();
+    this.voyage();
+    if (changed) this.endPeek(true);
+    this.scene();
+    if (changed && !this.lobby) this.islands.focusSelf();
     for (const message of messages) {
       if (this.seen.has(message.id) || this.muted.has(message.player_id)) continue;
       this.islands.say(message.player_id, message.body);
@@ -409,8 +591,11 @@ export class Harbor {
 
   chat() {
     const { island, players, messages } = this.room;
-    $('h-room').textContent = island.title || island.name + '’s island';
-    $('h-intro').textContent = island.description || (this.away ? 'The owner hasn’t added a description yet.' : '');
+    const commons = island.id === COMMONS;
+    const hosting = island.id === this.id;
+    $('h-room').textContent = commons ? 'Harbor Commons' : island.title || island.name + '’s island';
+    $('h-intro').textContent = commons ? 'An open lobby for every builder. Say what you’re working on while your agents run.'
+      : island.description || (this.away ? 'The owner hasn’t added a description yet.' : '');
     const link = $('h-link');
     link.hidden = !island.url;
     if (island.url) {
@@ -419,18 +604,31 @@ export class Harbor {
     } else link.removeAttribute('href');
     const open = island.is_open;
     for (const id of ['h-members', 'h-compose', 'h-emotes', 'h-messages']) $(id).hidden = !open;
-    $('h-privacy').textContent = open
-      ? 'Everyone here can read your messages. You can see the last 10 minutes of this visit.'
+    $('h-privacy').textContent = commons
+      ? 'Everyone in the Commons can read your messages. Mute anyone who bothers you, or try a one-to-one chat.'
+      : open ? 'Everyone here can read your messages. You can see the last 10 minutes of this visit.'
       : 'Chat is available on open islands. Explore another island or open yours under My island.';
     const members = [...players].sort((a, b) => a.id.localeCompare(b.id));
-    const key = JSON.stringify(members.map(p => [p.id, p.name, this.muted.has(p.id)]));
+    const key = JSON.stringify([hosting, members.map(p => [p.id, p.name, this.muted.has(p.id), p.busy?.working, p.busy?.total])]);
     if (this.memberKey !== key) {
       this.memberKey = key;
       $('h-count').textContent = players.length + (players.length === 1 ? ' traveler here' : ' travelers here');
       $('h-players').replaceChildren(...members.map(player => {
         const item = node('li');
-        const role = player.id === this.id ? ' (you)' : player.id === island.id ? ' (host)' : '';
-        item.append(node('strong', player.name + role));
+        const role = player.id === this.id ? ' (you)' : player.id === island.id && !commons ? ' (host)' : '';
+        const who = node('div');
+        who.append(node('strong', player.name + role));
+        if (player.busy) {
+          const busy = node('small', busyText(player.busy));
+          busy.className = 'busy';
+          who.append(busy);
+        }
+        item.append(who);
+        if (player.id !== this.id && player.busy) {
+          const view = button('View town', () => this.viewTown(player.id));
+          view.setAttribute('aria-label', 'View ' + player.name + '’s town');
+          item.append(view);
+        }
         if (player.id !== this.id) {
           const muted = this.muted.has(player.id);
           item.append(button(muted ? 'Unmute' : 'Mute', () => {
@@ -438,6 +636,21 @@ export class Harbor {
             else this.muted.add(player.id);
             this.chat();
           }));
+          // Blocking is server-side: never matched again for 24 hours, and repeated blocks mute a player.
+          const block = button('Block', () => this.block(player));
+          block.className = 'kick';
+          block.setAttribute('aria-label', 'Block ' + player.name);
+          item.append(block);
+          // Hosts can remove a visitor; the database bans them from this island for 30 minutes.
+          if (hosting && !commons) {
+            const kick = button('Remove', () => this.run(async () => {
+              await this.client.kick(player.id);
+              this.info(player.name + ' was removed from your island for 30 minutes.');
+            }));
+            kick.className = 'kick';
+            kick.setAttribute('aria-label', 'Remove ' + player.name + ' from your island');
+            item.append(kick);
+          }
         }
         return item;
       }));
@@ -453,11 +666,178 @@ export class Harbor {
       const author = message.player_id === this.id ? 'You' : message.name;
       const name = node('strong', author);
       if (message.player_id === this.id) name.className = 'mine';
-      else if (message.player_id === island.id) name.append(node('small', ' Host'));
+      else if (message.player_id === island.id && !commons) name.append(node('small', ' Host'));
       row.append(name, ' ', message.body);
       return row;
     });
     list.replaceChildren(...(rows.length ? rows : [node('li', 'No messages yet. Send a wave to say hello.')]));
+    if (atEnd) list.scrollTop = list.scrollHeight;
+  }
+
+  // Draw the room (or a town being viewed) without disturbing local agents.
+  scene(players = this.room?.players ?? []) {
+    const peek = this.peek;
+    const visiting = peek ? { id: 'town:' + peek.id, name: peek.name, buildings: peek.buildings }
+      : this.away ? this.room.island : null;
+    // Commons members are not drawn on your home island; they appear in the chat list.
+    this.islands.sync({ self: this.profile, players: peek || this.lobby ? [] : players, visiting });
+  }
+
+  voyage() {
+    const peek = this.peek;
+    $('voyage').hidden = !peek && !this.away;
+    document.body.classList.toggle('visiting', !!peek || this.away);
+    $('harbor-mode').textContent = peek ? 'Viewing' : 'Visiting';
+    $('harbor-host').textContent = peek ? peek.name + '’s town · ' + (busyText(peek) || 'Quiet town') : this.room?.island.name ?? '';
+    $('harbor-home').textContent = peek ? 'Back to my village' : 'Return home';
+  }
+
+  // Shares only guild types and construction stages, and only with people in the same room or pair.
+  async publishTown() {
+    if (this.runtime.web || !this.client?.shareTown || !this.profile || this.unavailable || this.publishingTown) return;
+    const want = this.shareTown ? construction(this.ctx, this.ctx.currentSession) : null;
+    const key = JSON.stringify(want);
+    // Re-send unchanged towns every minute so they stay fresh (towns expire after two).
+    if (key === this.townSent && (want === null || Date.now() - this.townAt < 60000)) return;
+    this.publishingTown = true;
+    try {
+      await this.client.shareTown(want);
+      this.townSent = key;
+      this.townAt = Date.now();
+    } catch {} finally { this.publishingTown = false; }
+  }
+
+  viewTown(id) {
+    this.run(async () => {
+      const town = await this.client.town(id);
+      this.peek = town;
+      this.close();
+      this.voyage();
+      this.scene();
+      $('z-town').click();
+    });
+  }
+
+  async refreshTown() {
+    const peek = this.peek;
+    if (!peek || document.hidden || this.refreshing) return;
+    this.refreshing = true;
+    try {
+      const town = await this.client.town(peek.id);
+      if (this.peek?.id !== peek.id) return;
+      this.peek = town;
+      this.voyage();
+      this.scene();
+    } catch {
+      if (this.peek?.id === peek.id) {
+        this.endPeek();
+        this.notice(peek.name + ' stopped sharing their town.');
+      }
+    } finally { this.refreshing = false; }
+  }
+
+  endPeek(quiet) {
+    if (!this.peek) return;
+    this.peek = null;
+    this.voyage();
+    if (quiet) return;
+    this.scene();
+    $('z-town').click();
+  }
+
+  async online() {
+    this.unavailable = false;
+    remember(false);
+    await this.client.commons();
+    this.page('chat');
+  }
+
+  block(player) {
+    this.run(async () => {
+      if (typeof this.client.block !== 'function') throw new Error('Blocking is not available yet.');
+      this.muted.add(player.id);
+      const result = await this.client.block(player.id);
+      if (result?.status) this.syncMatch(result.status === 'matched'
+        ? { state: 'matched', partner: result.partner, room: result.room, messages: [] }
+        : { state: 'waiting', partner: null, messages: [] });
+      this.memberKey = null;
+      if (this.room) this.chat();
+      this.info(player.name + ' is blocked. You won’t be matched with them.');
+    });
+  }
+
+  pair(method) {
+    this.run(async () => {
+      if (method === 'unmatch') {
+        await this.client.unmatch();
+        this.syncMatch(null);
+        return;
+      }
+      const result = await this.client[method]();
+      this.syncMatch(result.status === 'matched'
+        ? { state: 'matched', partner: result.partner, room: result.room, messages: [] }
+        : { state: 'waiting', partner: null, messages: [] });
+    });
+  }
+
+  syncMatch(match) {
+    const before = this.match;
+    this.match = match;
+    const fresh = match?.state === 'matched' && (before?.state !== 'matched' || before.room !== match.room);
+    if (fresh) {
+      $('h-pair-message').value = '';
+      if (this.panel.hidden || this.current !== 'match') {
+        this.pairUnread = true;
+        this.notice('You’re matched with ' + match.partner?.name + '. Open the harbor’s 1:1 tab to chat.');
+      }
+    }
+    if (match?.state === 'partner_left' && before?.state === 'matched' && this.current !== 'match') {
+      this.notice((before.partner?.name || 'Your partner') + ' left the one-to-one chat.');
+    }
+    const last = match?.messages?.at(-1);
+    if (last && last.player_id !== this.id && !this.muted.has(last.player_id)
+        && last.id !== before?.messages?.at(-1)?.id && (this.panel.hidden || this.current !== 'match')) this.pairUnread = true;
+    this.renderMatch();
+    this.status();
+  }
+
+  renderMatch() {
+    const match = this.match;
+    const state = match?.state ?? 'idle';
+    const partner = match?.partner;
+    $('h-partner-art').src = '/assets/heroes/' + (Object.hasOwn(HEROES, partner?.avatar) ? partner.avatar : 'captain') + '.webp';
+    $('h-partner-name').textContent = state === 'matched' && partner ? partner.name : 'One-to-one chat';
+    $('h-pair-state').textContent = {
+      idle: 'Get paired with another builder at random.',
+      waiting: 'Looking for someone to chat with…',
+      matched: 'Connected. Skip whenever you like.',
+      partner_left: (partner?.name || 'Your partner') + ' left. Find someone new?',
+    }[state];
+    const live = state === 'matched';
+    $('h-partner-busy').textContent = live ? busyText(partner?.busy) : '';
+    $('h-partner-town').hidden = !live || !partner?.busy;
+    $('h-pair-compose').hidden = !live;
+    $('h-pair-messages').hidden = !live && !match?.messages?.length;
+    $('h-pair-find').hidden = state === 'matched' || state === 'waiting';
+    $('h-pair-skip').hidden = $('h-pair-block').hidden = !live;
+    $('h-pair-leave').hidden = state === 'idle';
+    $('h-pair-leave').textContent = state === 'waiting' ? 'Stop looking' : 'Leave';
+    $('h-pair-go').textContent = state === 'matched' ? 'Open chat' : state === 'waiting' ? 'Searching…' : 'Find someone';
+    const visible = (match?.messages ?? []).filter(m => !this.muted.has(m.player_id));
+    const key = JSON.stringify([match?.room, visible.map(m => m.id)]);
+    if (key === this.pairKey) return;
+    this.pairKey = key;
+    const list = $('h-pair-messages');
+    const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+    const rows = visible.map(message => {
+      const row = node('li');
+      const mine = message.player_id === this.id;
+      const name = node('strong', mine ? 'You' : message.name);
+      if (mine) name.className = 'mine';
+      row.append(name, ' ', message.body);
+      return row;
+    });
+    list.replaceChildren(...(rows.length ? rows : [node('li', 'Say hello. Ask what they’re building.')]));
     if (atEnd) list.scrollTop = list.scrollHeight;
   }
 

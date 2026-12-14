@@ -3,7 +3,8 @@
 // - Keeps a live model of sessions + subagents
 // - Broadcasts changes to the browser over WebSocket (/ws)
 // - Delivers "whispers" (user-added context) to a subagent via the hook reply's additionalContext
-import { multiplayerConfig, contentPolicy } from './multiplayer-config.mjs';
+import { multiplayerConfig, contentPolicy, captchaSiteKey, publicSiteUrl } from './multiplayer-config.mjs';
+import { vendorFile, PIXI_PATH, SUPABASE_PATH } from './vendor.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,17 +19,17 @@ const DATA = process.env.SWARM_VILLAGE_HOME || path.join(os.homedir(), '.swarm-v
 const PREFS_FILE = path.join(DATA, 'prefs.json');
 const LEGACY_PREFS = path.join(ROOT, 'data', 'prefs.json');
 const VERSION = (() => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { return '0.0.0'; } })();
-// Dependencies may be hoisted above this package.
-function vendorFile(...parts) {
-  for (let dir = ROOT; ; dir = path.dirname(dir)) {
-    const f = path.join(dir, 'node_modules', ...parts);
-    if (fs.existsSync(f)) return f;
-    if (path.dirname(dir) === dir) return null;
-  }
-}
-const PIXI = vendorFile('pixi.js', 'dist', 'pixi.mjs');
-const SUPABASE = vendorFile('@supabase', 'supabase-js', 'dist', 'umd', 'supabase.js');
+const PIXI = vendorFile(ROOT, ...PIXI_PATH);
+const SUPABASE = vendorFile(ROOT, ...SUPABASE_PATH);
 const multiplayer = SUPABASE && multiplayerConfig(path.join(ROOT, 'supabase', '.temp', 'village-client.json'));
+if (multiplayer) {
+  // Both are public values; an invalid one stops startup rather than silently dropping a feature.
+  const captcha = captchaSiteKey(), site = publicSiteUrl();
+  if (captcha) multiplayer.captchaSiteKey = captcha;
+  if (site) multiplayer.publicUrl = site;
+}
+// What the page learns at boot. The public static site ships its own /config.json with mode 'web'.
+const CLIENT_CONFIG = { mode: 'local', ...multiplayer };
 const PORT = Number(process.env.SWARM_VILLAGE_PORT || 4747);
 const CSP = contentPolicy(PORT, multiplayer);
 const HOST = '127.0.0.1';
@@ -206,11 +207,26 @@ const emitSession = (s) => broadcast({ type: 'session', session: s });
 const emitFx = (fx) => broadcast({ type: 'fx', ...fx });
 
 // ---------- hook handling ----------
+// Plugin hooks and older settings-file hooks are not deduplicated by Claude Code, so a
+// user with both posts every event twice. Drop exact repeats seen within a few seconds.
+const recentEvents = new Map();
+const DEDUPE_MS = 5000;
+function duplicate(ev) {
+  const id = str(ev.tool_use_id, 200) || str(ev.agent_id, 200);
+  const key = [str(ev.hook_event_name, 40), str(ev.session_id, 200), id].join('\u0000');
+  const t = now(), seen = recentEvents.get(key);
+  if (recentEvents.size > 5000) for (const [k, at] of recentEvents) { if (t - at > DEDUPE_MS || recentEvents.size > 4000) recentEvents.delete(k); else break; }
+  if (seen !== undefined && t - seen < DEDUPE_MS) return true;
+  recentEvents.delete(key);
+  recentEvents.set(key, t);
+  return false;
+}
+
 const HOOK_EVENTS = new Set(['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop']);
 function handleHook(ev) {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return {};
   const name = ev.hook_event_name;
-  if (!HOOK_EVENTS.has(name)) return {};
+  if (!HOOK_EVENTS.has(name) || duplicate(ev)) return {};
   const session = ensureSession(ev.session_id, ev.cwd);
   const sid = session.id;
   const agentId = str(ev.agent_id, 200) || null;
@@ -455,6 +471,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET') {
       if (url.pathname === '/api/multiplayer') return sendJson(res, 200, multiplayer);
+      if (url.pathname === '/config.json') return sendJson(res, 200, CLIENT_CONFIG);
       if (url.pathname === '/vendor/supabase.js' && SUPABASE) return serveStatic(res, SUPABASE);
       if (url.pathname === '/api/health') return sendJson(res, 200, { app: 'swarm-village', version: VERSION, pid: process.pid, agents: Object.keys(state.agents).length });
       if (url.pathname === '/vendor/pixi.mjs') { if (!PIXI) { res.writeHead(500); return res.end('pixi.js not installed'); } return serveStatic(res, PIXI); }
