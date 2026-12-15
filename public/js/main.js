@@ -106,12 +106,6 @@ function fitScale() {
   return Math.min(Math.max(innerWidth*.5, innerWidth-left-right)/(mapW+220), Math.max(200,innerHeight-170)/(mapH+690));
 }
 function fitAll(animate) { lookAt(0, -146, fitScale(), animate); }
-function fitCoast() {
-  const z = Math.min(1.5, Math.max(.69, innerWidth/1050), innerHeight/640);
-  lookAt(innerWidth <= 540 ? 56 : 20, 855, z);
-  // Time the first leap to arrive just after the camera settles.
-  coastStart = ambientTime;
-}
 
 app.stage.eventMode = 'static';
 app.stage.hitArea = new Rectangle(-1e5, -1e5, 2e5, 2e5);
@@ -133,8 +127,8 @@ app.canvas.addEventListener('wheel', (e) => {
 }, { passive: false });
 let zoomAnchor = null;
 const zoomBy = (f) => { camTween = null; zoomTarget = Math.min(1.8, Math.max(Math.min(.3, fitScale()), zoomTarget * f)); zoomAnchor = { x: innerWidth / 2, y: innerHeight / 2 }; };
-$('z-town').onclick = () => fitTown(true);
-$('z-coast').onclick = fitCoast;
+// The chat panel asks for this when it brings you home from somewhere else on the map.
+window.addEventListener('swarm:center-town', () => fitTown(true));
 $('z-in').onclick = () => zoomBy(1.25); $('z-out').onclick = () => zoomBy(1 / 1.25); $('z-fit').onclick = () => fitAll(true);
 window.addEventListener('keydown', (e) => { if (e.target.closest('textarea,input,select')) return; if (e.key === '+' || e.key === '=') zoomBy(1.2); if (e.key === '-') zoomBy(1 / 1.2); if (e.key === 'f') fitTown(true); });
 
@@ -208,7 +202,7 @@ function syncViews() {
   }
   ui.renderSession(); ui.renderStats(); ui.renderRoster();
   const s = ctx.sessions[ctx.currentSession];
-  thPlate.set('The Orchestrator', s?.cwd ? s.cwd.split(/[\\/]/).filter(Boolean).pop() : 'main session', 0xe9c46a);
+  thPlate.set('The Orchestrator', '', 0xe9c46a);
   if (s?.currentTool) { const c = CAT[s.currentTool.cat] || CAT.tinker; thBubble.set(c.icon, s.currentTool.summary || s.currentTool.tool); } else thBubble.visible = false;
 }
 
@@ -220,7 +214,7 @@ function connect() {
   if (runtime.web) { $('conn').className = 'conn visitor'; $('conn-text').textContent = 'Visitor'; $('session-name').textContent = 'Public harbor'; return; }
   const ws = new WebSocket(`ws://${location.host}/ws`);
   const conn = $('conn'), ct = $('conn-text');
-  ws.onopen = () => { conn.className = 'conn live'; ct.textContent = 'Live'; };
+  ws.onopen = () => { conn.className = 'conn live'; ct.textContent = 'Online'; };
   ws.onclose = () => { conn.className = 'conn down'; ct.textContent = 'Reconnecting'; setTimeout(connect, 1500); };
   ws.onmessage = (m) => {
     const msg = JSON.parse(m.data);

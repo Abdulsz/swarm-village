@@ -24,7 +24,7 @@ const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
 const HOME = process.env.SWARM_VILLAGE_HOME || path.join(os.homedir(), '.swarm-village');
 // SessionStart only accepts command hooks, so settings-file installs skip it; the server
 // creates sessions from their first event. The plugin runs hook-session-start instead.
-const HOOK_EVENTS = ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop'];
+const HOOK_EVENTS = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop'];
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure']);
 // Our hook entries are recognised by their URL, so uninstall removes only what we added.
 const OUR_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\/hook$/;

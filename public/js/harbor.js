@@ -551,7 +551,7 @@ export class Harbor {
     $('voyage').hidden = true;
     document.body.classList.remove('visiting');
     this.islands.sync({ self: null });
-    if (visiting) $('z-town').click();
+    if (visiting) window.dispatchEvent(new Event('swarm:center-town'));
     this.signup(false);
     this.page('login');
   }
@@ -843,7 +843,7 @@ export class Harbor {
       this.close();
       this.voyage();
       this.scene();
-      $('z-town').click();
+      window.dispatchEvent(new Event('swarm:center-town'));
     });
   }
 
@@ -871,7 +871,7 @@ export class Harbor {
     this.voyage();
     if (quiet) return;
     this.scene();
-    $('z-town').click();
+    window.dispatchEvent(new Event('swarm:center-town'));
   }
 
   async online() {

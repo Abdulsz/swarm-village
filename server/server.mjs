@@ -170,7 +170,7 @@ function ensureSession(id, cwd) {
   id = str(id, 200) || 'unknown';
   cwd = str(cwd, 1000);
   let s = state.sessions[id];
-  if (!s) { s = state.sessions[id] = { id, cwd: cwd || undefined, startedAt: now(), lastSeen: now(), currentTool: null, toolCount: 0 }; pruneSessions(id); }
+  if (!s) { s = state.sessions[id] = { id, cwd: cwd || undefined, startedAt: now(), lastSeen: now(), currentTool: null, toolCount: 0, busy: false, busySince: null }; pruneSessions(id); }
   s.lastSeen = now();
   if (cwd) s.cwd = cwd;
   return s;
@@ -254,7 +254,7 @@ function duplicate(ev) {
   return false;
 }
 
-const HOOK_EVENTS = new Set(['SessionStart', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop']);
+const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop']);
 function handleHook(ev) {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return {};
   const name = ev.hook_event_name;
@@ -265,9 +265,22 @@ function handleHook(ev) {
   const agentType = str(ev.agent_type, 120) || undefined;
   const reply = {};
   if ((name === 'SubagentStart' || name === 'SubagentStop') && !agentId) return reply;
+  // Claude Code runs internal helpers (such as the one that suggests your next prompt) as
+  // subagents with no agent type. Agents you launch always have a type and a queued launch,
+  // so an unknown, untyped agent with nothing queued is a helper: keep it out of the town.
+  if (agentId && !agentType && !state.agents[agentId] && !pendingLaunches[sid]?.length) return reply;
+
+  // The main session is busy from your prompt (or its first action) until Claude finishes its
+  // reply (Stop); in between it waits for you, and the town shows it idle with no running timer.
+  if (name !== 'SessionStart' && name !== 'Stop' && !session.busy) { session.busy = true; session.busySince = now(); }
 
   switch (name) {
     case 'SessionStart':
+      session.busy = false; session.busySince = null;
+      emitSession(session);
+      break;
+
+    case 'UserPromptSubmit':
       emitSession(session);
       break;
 
@@ -380,6 +393,7 @@ function handleHook(ev) {
 
     case 'Stop':
       session.currentTool = null;
+      session.busy = false; session.busySince = null;
       emitSession(session);
       break;
   }

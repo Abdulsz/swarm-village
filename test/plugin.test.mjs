@@ -27,7 +27,7 @@ test('plugin hooks: SessionStart is a command, the rest post to the local villag
   assert.equal(start.type, 'command');
   assert.equal(start.command, 'node');
   assert.deepEqual(start.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/swarm-village.mjs', 'hook-session-start']);
-  for (const ev of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop']) {
+  for (const ev of ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop']) {
     const [hook] = hooks[ev][0].hooks;
     assert.deepEqual(hook, { type: 'http', url: 'http://127.0.0.1:4747/hook', timeout: 2 }, ev);
   }

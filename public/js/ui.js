@@ -127,10 +127,12 @@ export class UI {
     const h = HEROES[a.avatar] || {};
     $('p-banner').style.setProperty('--c', heroColor(a.avatar));
     const img = $('p-hero'); if (img.dataset.src !== heroImg(a.avatar)) { img.src = heroImg(a.avatar); img.dataset.src = heroImg(a.avatar); img.style.animation = 'none'; void img.offsetWidth; img.style.animation = ''; }
-    $('p-eyebrow').textContent = `${h.name || 'Hero'} · ${niceType(a.type)} agent`;
+    const typeName = niceType(a.type);
+    $('p-eyebrow').textContent = `${h.name || 'Hero'} · ${/\bagent$/i.test(typeName) ? typeName : typeName + ' agent'}`;
     $('p-name').textContent = a.name || 'Unnamed';
     const st = $('p-status'); st.className = `pill ${a.status}`; st.textContent = STATUS_LABEL[a.status];
     $('p-time').textContent = dur((a.endedAt || Date.now()) - a.startedAt);
+    $('p-time').hidden = false;
     $('p-actions').textContent = `${a.toolCount} actions${a.model ? ' · ' + a.model : ''}`;
     $('p-desc').textContent = a.description || 'No quest description was given.';
     $('p-prompt-wrap').classList.toggle('hidden', !a.prompt);
@@ -162,14 +164,17 @@ export class UI {
     const img = $('p-hero'); if (img.dataset.src !== 'citadel') { img.src = '/assets/buildings/citadel.webp'; img.dataset.src = 'citadel'; }
     $('p-eyebrow').textContent = 'Main session';
     $('p-name').textContent = 'The Orchestrator';
-    const st = $('p-status'); st.className = 'pill working'; st.textContent = s.currentTool ? 'Acting' : 'Thinking';
-    $('p-time').textContent = s.startedAt ? dur(Date.now() - s.startedAt) : '';
+    const busy = s.busy !== false; // sessions from older servers have no busy flag
+    const st = $('p-status'); st.className = busy ? 'pill working' : 'pill ghost'; st.textContent = s.currentTool ? 'Acting' : busy ? 'Thinking' : 'Idle';
+    $('p-time').textContent = busy && s.busySince ? dur(Date.now() - s.busySince) : '';
+    $('p-time').hidden = !$('p-time').textContent;
     $('p-actions').textContent = `${s.toolCount || 0} actions`;
     $('p-desc').textContent = s.cwd || 'Claude Code main session';
     $('p-prompt-wrap').classList.add('hidden');
     $('p-now-wrap').classList.remove('hidden');
     const c = s.currentTool ? CAT[s.currentTool.cat] || CAT.tinker : null;
-    setHtml($('p-now'), c ? `<img src="${iconImg(c.icon)}" alt=""><div><div class="t">${esc(c.label)} · ${esc(s.currentTool.tool)}</div><div class="s">${esc(s.currentTool.summary)}</div></div>` : `<img src="${iconImg('scroll')}" alt=""><div><div class="t">Thinking</div><div class="s">planning the next move</div></div>`);
+    setHtml($('p-now'), c ? `<img src="${iconImg(c.icon)}" alt=""><div><div class="t">${esc(c.label)} · ${esc(s.currentTool.tool)}</div><div class="s">${esc(s.currentTool.summary)}</div></div>` : busy ? `<img src="${iconImg('scroll')}" alt=""><div><div class="t">Thinking</div><div class="s">planning the next move</div></div>`
+      : `<img src="${iconImg('scroll')}" alt=""><div><div class="t">Idle</div><div class="s">waiting for your next message</div></div>`);
     $('p-whisper-wrap').classList.add('hidden'); $('p-heroes-wrap').classList.add('hidden'); $('p-result-wrap').classList.add('hidden');
     setHtml($('p-log'), vis.map((a) => `<li class="${a.status === 'done' ? 'ok' : 'running'}"><img src="${esc(heroImg(a.avatar))}" alt=""><span class="entry" title="${esc(a.description)}"><span class="tn">${esc(a.name)}</span><span class="ts">${esc(a.description)}</span></span><span class="ms">${STATUS_LABEL[a.status] || ''}</span></li>`).join('') || `<li class="log-empty"><img src="${iconImg('scroll')}" alt=""><span>No agents dispatched yet</span></li>`);
   }
@@ -241,7 +246,7 @@ export class UI {
     if (id === 'orchestrator') {
       const s = this.ctx.sessions[this.ctx.currentSession] || {};
       const c = s.currentTool ? CAT[s.currentTool.cat] || CAT.tinker : null;
-      t.innerHTML = `<div class="tt">The Orchestrator</div><div class="ts">Main session</div><div class="td">${esc(s.cwd || 'Claude Code')}</div><div class="tn"><img src="${iconImg(c?.icon || 'scroll')}" alt="">${c ? esc(`${s.currentTool.tool} · ${s.currentTool.summary}`) : 'Thinking'}</div>`;
+      t.innerHTML = `<div class="tt">The Orchestrator</div><div class="ts">Main session</div><div class="td">${esc(s.cwd || 'Claude Code')}</div><div class="tn"><img src="${iconImg(c?.icon || 'scroll')}" alt="">${c ? esc(`${s.currentTool.tool} · ${s.currentTool.summary}`) : s.busy === false ? 'Idle' : 'Thinking'}</div>`;
     } else {
       const a = this.ctx.agents[id]; if (!a) return;
       const n = nowText(a);

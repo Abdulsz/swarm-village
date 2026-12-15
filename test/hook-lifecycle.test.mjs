@@ -68,3 +68,32 @@ test('subagents of a session that went silent are swept as finished', async (t) 
   assert.equal(s.agents.ghost.lost, true);
   assert.equal(s.agents.busy.status, 'spawning', 'an agent whose session is still active is kept');
 });
+
+test("Claude Code's untyped helper agents stay out of the town, launched agents still show", async (t) => {
+  const { hook, state } = await village(t);
+  await hook({ hook_event_name: 'SubagentStart', session_id: 's', agent_id: 'helper' });
+  await hook({ hook_event_name: 'SubagentStop', session_id: 's', agent_id: 'helper', last_assistant_message: 'commit and push it' });
+  await hook({ hook_event_name: 'PreToolUse', session_id: 's', tool_name: 'Agent', tool_use_id: 'L1', tool_input: { description: 'look around' } });
+  await hook({ hook_event_name: 'SubagentStart', session_id: 's', agent_id: 'launched' });
+  await hook({ hook_event_name: 'SubagentStart', session_id: 's', agent_id: 'typed', agent_type: 'Explore' });
+  const s = await state();
+  assert.equal(s.agents.helper, undefined);
+  assert.equal(s.agents.launched.description, 'look around');
+  assert.equal(s.agents.typed.type, 'Explore');
+});
+
+test('the main session is idle between turns and busy from the prompt until Stop', async (t) => {
+  const { hook, state } = await village(t);
+  await hook({ hook_event_name: 'SessionStart', session_id: 'm' });
+  assert.equal((await state()).sessions.m.busy, false);
+  await hook({ hook_event_name: 'UserPromptSubmit', session_id: 'm', prompt: 'hi' });
+  const busy = (await state()).sessions.m;
+  assert.equal(busy.busy, true);
+  assert.ok(busy.busySince > 0);
+  await hook({ hook_event_name: 'PreToolUse', session_id: 'm', tool_name: 'Read', tool_use_id: 'r1', tool_input: {} });
+  assert.equal((await state()).sessions.m.busySince, busy.busySince, 'the turn timer keeps its start');
+  await hook({ hook_event_name: 'Stop', session_id: 'm' });
+  const idle = (await state()).sessions.m;
+  assert.equal(idle.busy, false);
+  assert.equal(idle.busySince, null);
+});

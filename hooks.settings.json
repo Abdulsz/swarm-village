@@ -1,10 +1,84 @@
 {
   "hooks": {
-    "PreToolUse":          [{ "matcher": "*", "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/hook", "timeout": 2 }] }],
-    "PostToolUse":         [{ "matcher": "*", "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/hook", "timeout": 2 }] }],
-    "PostToolUseFailure":  [{ "matcher": "*", "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/hook", "timeout": 2 }] }],
-    "SubagentStart":       [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/hook", "timeout": 2 }] }],
-    "SubagentStop":        [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/hook", "timeout": 2 }] }],
-    "Stop":                [{ "hooks": [{ "type": "http", "url": "http://127.0.0.1:4747/hook", "timeout": 2 }] }]
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4747/hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4747/hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4747/hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4747/hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4747/hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4747/hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "http",
+            "url": "http://127.0.0.1:4747/hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
   }
 }
