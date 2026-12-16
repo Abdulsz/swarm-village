@@ -373,7 +373,15 @@ function handleHook(ev) {
       const existing = state.agents[agentId];
       const a = existing || createAgent(sid, agentId, agentType, true);
       // a finished agent can be resumed (SendMessage); a duplicate start must not regress a working one
-      if (existing?.status === 'done') { a.status = 'working'; a.endedAt = null; a.lastActive = now(); }
+      if (existing?.status === 'done') {
+        a.status = 'working';
+        a.endedAt = null;
+        a.lastActive = now();
+        a.result = '';
+        delete a.lost;
+        delete a.tokens;
+        delete a.durationMs;
+      }
       emitAgent(a);
       emitFx({ fx: 'spawn', agentId });
       break;

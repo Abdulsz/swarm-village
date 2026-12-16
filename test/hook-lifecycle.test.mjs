@@ -10,13 +10,23 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function village(t, env = {}) {
+async function village(t, env = {}, { manualClock = false } = {}) {
   const probe = http.createServer();
   await new Promise((r) => probe.listen(0, '127.0.0.1', r));
   const port = probe.address().port;
   await new Promise((r) => probe.close(r));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-lifecycle-'));
-  const server = spawn(process.execPath, [path.join(ROOT, 'server', 'server.mjs')], {
+  const args = [path.join(ROOT, 'server', 'server.mjs')];
+  const clock = path.join(home, 'clock');
+  const setTime = (ms) => fs.utimesSync(clock, new Date(ms), new Date(ms));
+  if (manualClock) {
+    // Keep the real sweep interval, but age sessions only when the test advances time.
+    fs.writeFileSync(clock, '');
+    setTime(10000);
+    const preload = `import fs from 'node:fs'; Date.now = () => fs.statSync(${JSON.stringify(clock)}).mtimeMs;`;
+    args.unshift('--import', 'data:text/javascript,' + encodeURIComponent(preload));
+  }
+  const server = spawn(process.execPath, args, {
     env: { ...process.env, SWARM_VILLAGE_PORT: String(port), SWARM_VILLAGE_HOME: home, SWARM_RELAY_URL: 'off', ...env },
     stdio: 'ignore',
   });
@@ -28,16 +38,27 @@ async function village(t, env = {}) {
   }
   const hook = (ev) => fetch(base + '/hook', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(ev) });
   const state = async () => (await fetch(base + '/api/state')).json();
-  return { hook, state };
+  return { hook, state, setTime };
 }
 
-test('a resumed subagent that stops again within seconds is shown as finished', async (t) => {
+test('a resumed subagent clears its previous report until it finishes again', async (t) => {
   const { hook, state } = await village(t);
   const ev = { session_id: 's', agent_id: 'a1', agent_type: 'Explore' };
   await hook({ ...ev, hook_event_name: 'SubagentStart' });
   await hook({ ...ev, hook_event_name: 'SubagentStop', last_assistant_message: 'first report' });
+  await hook({ session_id: 's', hook_event_name: 'PostToolUse', tool_name: 'Agent',
+    tool_response: { agentId: 'a1', status: 'completed', totalTokens: 120, totalDurationMs: 900 } });
+  const finished = (await state()).agents.a1;
+  assert.equal(finished.result, 'first report');
+  assert.equal(finished.tokens, 120);
+  assert.equal(finished.durationMs, 900);
   await hook({ ...ev, hook_event_name: 'SubagentStart', source: 'resume' });
-  assert.equal((await state()).agents.a1.status, 'working');
+  const resumed = (await state()).agents.a1;
+  assert.equal(resumed.status, 'working');
+  assert.equal(resumed.endedAt, null);
+  assert.equal(resumed.result, '');
+  assert.equal(resumed.tokens, undefined);
+  assert.equal(resumed.durationMs, undefined);
   await hook({ ...ev, hook_event_name: 'SubagentStop', last_assistant_message: 'second report' });
   const a = (await state()).agents.a1;
   assert.equal(a.status, 'done');
@@ -56,17 +77,25 @@ test('an exact repeat of a stop event is still dropped', async (t) => {
 });
 
 test('subagents of a session that went silent are swept as finished', async (t) => {
-  const { hook, state } = await village(t, { SWARM_VILLAGE_STALE_MS: '1200' });
+  const { hook, state, setTime } = await village(t, { SWARM_VILLAGE_STALE_MS: '1200' }, { manualClock: true });
   await hook({ hook_event_name: 'SubagentStart', session_id: 'gone', agent_id: 'ghost', agent_type: 'Explore' });
   await hook({ hook_event_name: 'SubagentStart', session_id: 'alive', agent_id: 'busy', agent_type: 'Explore' });
-  for (let i = 0; i < 8; i++) {
-    await sleep(400);
-    await hook({ hook_event_name: 'PreToolUse', session_id: 'alive', tool_name: 'Bash', tool_use_id: 'main' + i, tool_input: {} });
+  setTime(10800);
+  await hook({ hook_event_name: 'PreToolUse', session_id: 'alive', tool_name: 'Bash', tool_use_id: 'main', tool_input: {} });
+  setTime(11600);
+  let s = await state();
+  for (let i = 0; i < 50 && s.agents.ghost.status !== 'done'; i++) {
+    await sleep(100);
+    s = await state();
   }
-  const s = await state();
   assert.equal(s.agents.ghost.status, 'done');
   assert.equal(s.agents.ghost.lost, true);
   assert.equal(s.agents.busy.status, 'spawning', 'an agent whose session is still active is kept');
+  await hook({ hook_event_name: 'SubagentStart', session_id: 'gone', agent_id: 'ghost', source: 'resume' });
+  const resumed = (await state()).agents.ghost;
+  assert.equal(resumed.status, 'working');
+  assert.equal(resumed.lost, undefined);
+  assert.equal(resumed.result, '');
 });
 
 test("Claude Code's untyped helper agents stay out of the town, launched agents still show", async (t) => {

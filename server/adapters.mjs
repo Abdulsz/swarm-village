@@ -30,7 +30,7 @@ function patchTarget(input) {
 }
 
 function codexTool(name, input) {
-  const tool = name.replace(/^collaboration/, '');
+  const tool = name.replace(/^collaboration\.?(spawn_agent|wait_agent|send_input|close_agent|resume_agent|send_message|followup_task|interrupt_agent|list_agents)$/, '$1');
   switch (tool) {
     case 'spawn_agent': {
       // The message is opaque. Only send the label needed for the pending launch.

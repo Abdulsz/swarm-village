@@ -64,6 +64,11 @@ test('Codex tool aliases, safe summaries and pass-through tools', () => {
   };
   check('spawn_agent', { agent_type: 'worker', message: 'opaque' }, 'Agent', { subagent_type: 'worker', description: 'subagent' });
   check('spawn_agent', {}, 'Agent', { subagent_type: 'default', description: 'subagent' });
+  check('collaboration.spawn_agent', { task_name: 'review', message: 'private', prompt: 'private' },
+    'Agent', { subagent_type: 'review', description: 'review' });
+  for (const name of ['other.spawn_agent', 'collaboration.spawn_agent_extra', 'collaborationXspawn_agent', 'collaboration.shell']) {
+    check(name, { message: 'private' }, name, {});
+  }
   check('collaborationwait_agent', { timeout_ms: 30000 }, 'wait_agent', {});
   // MCP and other tools keep only the fields the town draws: no arbitrary arguments.
   check('mcp__db__query', { query: 'select 1', password: 'hunter2', rows: [1] }, 'mcp__db__query', { query: 'select 1' });
@@ -161,6 +166,22 @@ test('shim posts normalized JSON silently and accepts the port from the environm
     process.execPath, args, JSON.stringify({ ...start, source: 'startup' })));
   assert.deepEqual(posts, [pre, start].map((event) => ({ type: 'application/json', body: { ...event, source: 'codex' } })));
   assert.equal(fs.existsSync(env.SWARM_VILLAGE_HOME), false);
+});
+
+test('Codex shim posts only the launch label for collaboration.spawn_agent', async (t) => {
+  const { port, posts } = await capture(t);
+  const input = {
+    ...pre, ...extras, tool_name: 'collaboration.spawn_agent',
+    tool_input: { task_name: 'review', message: 'private instructions', prompt: 'private prompt' },
+  };
+  silent(await run(sandbox(t), process.execPath, [SHIM, '--source', 'codex', '--port', port], JSON.stringify(input)));
+  assert.deepEqual(posts, [{
+    type: 'application/json',
+    body: {
+      ...pre, source: 'codex', tool_name: 'Agent',
+      tool_input: { subagent_type: 'review', description: 'review' },
+    },
+  }]);
 });
 
 test('shim exits quietly and promptly with a stopped village', async (t) => {
