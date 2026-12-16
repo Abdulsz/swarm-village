@@ -24,7 +24,10 @@
         <div class="title">Swarm Village</div>
         <div class="subtitle"><span class="conn" id="conn"><i></i><span id="conn-text">Connecting</span></span><span class="sep" hidden>·</span><span id="session-name" hidden>Awaiting the orchestrator</span></div>
       </div>
-      <select id="session-select" class="hidden" aria-label="Switch village"></select>
+      <div class="session-picker">
+        <label for="session-select">All sessions</label>
+        <select id="session-select" class="hidden"></select>
+      </div>
     </div>
     <div class="stats">
       <div class="stat glass" role="group" title="Agents currently working" aria-label="Agents currently working"><img src="/assets/icons/summon.webp" alt="" /><div><b id="stat-active">0</b><span>At work</span></div></div>
