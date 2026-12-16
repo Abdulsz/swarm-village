@@ -107,6 +107,8 @@ function updateComposer(input) {
 // Island hosting and the island list are hidden for now: the harbor is chat and skip only.
 // Flip this (and unhide #h-islands / #h-docks in index.html) to bring them back.
 const ISLANDS = false;
+// Where the harbor opens: the island list with islands on, else straight into the Commons chat.
+const HOME = ISLANDS ? 'explore' : 'chat';
 // After this long in the 1:1 queue with nobody found, say so instead of spinning forever.
 const LONELY_MS = 15_000;
 
@@ -290,6 +292,7 @@ export class Harbor {
     };
     $('h-find').onclick = () => { this.close(); this.islands.focusSelf(); };
     $('h-docks').onclick = () => { this.close(); this.islands.focusHarbor(); };
+    $('h-edit').onclick = () => this.page('profile');
     $('h-compose').onsubmit = event => {
       event.preventDefault();
       this.send($('h-message').value);
@@ -379,7 +382,7 @@ export class Harbor {
     $('z-harbor').setAttribute('aria-expanded', 'true');
     $('harbor-close').focus({ preventScroll: true });
     if (this.profile && this.unavailable) return this.page('offline-chat');
-    if (this.profile) return this.page(view || (this.away || this.lobby || this.unread ? 'chat' : 'explore'));
+    if (this.profile) return this.page(view || (this.away || this.lobby || this.unread ? 'chat' : HOME));
     if (this.id || this.busy) return;
     this.run(async () => {
       this.status();
@@ -443,6 +446,7 @@ export class Harbor {
     $('harbor-web').hidden = !this.runtime.web || !!this.profile;
     $('harbor-tabs').hidden = !this.profile || !!this.unavailable;
     $('h-presence').hidden = !this.profile;
+    $('h-edit').hidden = !this.profile;
     $('h-presence').textContent = this.unavailable ? 'Go online' : 'Appear offline';
     $('h-out').hidden = !this.id;
     $('h-lock').hidden = !open;
@@ -478,7 +482,7 @@ export class Harbor {
     this.profile = profile;
     $('h-login').reset();
     if (!profile) return this.page('profile');
-    this.page('explore');
+    this.page(HOME);
     // A builder who chose to appear offline stays offline after a reload.
     if (remembered()) {
       this.unavailable = true;
@@ -571,7 +575,7 @@ export class Harbor {
   sharingOptions() {
     const open = $('h-open').checked;
     $('h-share').hidden = $('h-share').disabled = !open;
-    $('h-save').textContent = open ? 'Save & open island' : this.profile ? 'Save private island' : 'Save traveler';
+    $('h-save').textContent = open ? 'Save & open island' : !this.profile ? 'Save traveler' : ISLANDS ? 'Save private island' : 'Save profile';
     $('h-live').disabled = !this.ctx.currentSession;
     $('h-sharing').textContent = this.ctx.currentSession
       ? 'Only guild types and construction stages from the selected session. No task text, paths or logs.'
@@ -592,6 +596,14 @@ export class Harbor {
     this.profile = profile;
     this.sharing = session ? { session, sent: JSON.stringify(buildings) } : null;
     this.status();
+    if (this.unavailable) return this.page('offline-chat');
+    if (!ISLANDS) {
+      // Chat only: a saved profile goes (back) to the Commons.
+      if (!this.lobby) await this.client.commons();
+      this.page('chat');
+      this.info('Profile saved.');
+      return;
+    }
     if (!this.away) await this.client.visit(this.id);
     this.page('explore');
     this.info(open ? 'Your island is open to visitors.' : this.guest ? 'Traveler saved.' : 'Your island is private.');
