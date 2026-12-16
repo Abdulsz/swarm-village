@@ -1,6 +1,6 @@
 {
   "name": "swarm-village",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Watch your Claude Code subagents work as a living village, and chat with other builders while they run.",
   "author": {
     "name": "Abdulsz"
