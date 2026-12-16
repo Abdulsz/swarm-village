@@ -2,26 +2,46 @@
 export const CLEAR_TIME = [60, 180];
 export const RAIN_TIME = [20, 40];
 
+const intervals = new Map([
+  ['often', [20, 45]],
+  ['default', CLEAR_TIME],
+  ['rare', [300, 600]],
+]);
+const fixedSeconds = [30, 60, 120, 300, 600, 900, 1800, 3600];
+for (const seconds of fixedSeconds) intervals.set(String(seconds), [seconds, seconds]);
+
 export class Weather {
-  constructor(mode, now, random = Math.random) {
+  constructor(mode, now, random = Math.random, interval = 'default') {
     this.random = random;
+    this.interval = intervals.has(interval) ? interval : 'default';
     this.setMode(mode, now);
   }
 
   setMode(mode, now) {
     this.mode = ['clear', 'rain'].includes(mode) ? mode : 'auto';
     this.raining = this.mode === 'rain';
-    this.next = this.mode === 'auto' ? now + this.duration(CLEAR_TIME) : Infinity;
+    this.next = this.mode === 'auto' ? now + this.clearDuration() : Infinity;
+  }
+
+  setRainInterval(interval, now) {
+    if (!intervals.has(interval) || this.interval === interval) return;
+    this.interval = interval;
+    // A new wait starts now if clear, or when the current shower ends.
+    if (this.mode === 'auto' && !this.raining) this.next = now + this.clearDuration();
+  }
+
+  clearDuration() {
+    return this.duration(intervals.get(this.interval));
   }
 
   duration([min, max]) {
-    return min + this.random() * (max - min);
+    return min === max ? min : min + this.random() * (max - min);
   }
 
   update(now) {
     if (now < this.next) return;
     this.raining = !this.raining;
-    this.next = now + this.duration(this.raining ? RAIN_TIME : CLEAR_TIME);
+    this.next = now + (this.raining ? this.duration(RAIN_TIME) : this.clearDuration());
   }
 }
 
@@ -39,7 +59,7 @@ const approach = (current, target, step) => current + Math.max(-step, Math.min(s
 export class SkyControls {
   constructor(reducedMotion) {
     this.reducedMotion = reducedMotion;
-    this.weather = new Weather(read('weather'), clock());
+    this.weather = new Weather(read('weather'), clock(), Math.random, read('rain-interval'));
     this.dark = read('light') === 'night';
     this.night = Number(this.dark);
     this.rain = Number(this.weather.raining);
@@ -49,11 +69,27 @@ export class SkyControls {
     const close = () => { menu.open = false; summary.focus(); };
     this.status = document.getElementById('weather-status');
     this.schedule = document.getElementById('weather-schedule');
+    const interval = document.getElementById('rain-interval');
+    const fixed = document.getElementById('rain-fixed');
+    for (const seconds of fixedSeconds) {
+      const label = seconds < 60 ? seconds + ' sec' : seconds / 60 + ' min';
+      fixed.append(new Option(label, String(seconds)));
+    }
+    interval.value = this.weather.interval;
+    interval.disabled = this.weather.mode !== 'auto';
+    interval.addEventListener('change', () => {
+      this.weather.setRainInterval(interval.value, clock());
+      save('rain-interval', this.weather.interval);
+      this.update(0);
+    });
     for (const input of controls.querySelectorAll('input')) {
       input.checked = input.name === 'light' ? (input.value === 'night') === this.dark : input.value === this.weather.mode;
       input.addEventListener('change', () => {
         if (input.name === 'light') this.dark = input.value === 'night';
-        else this.weather.setMode(input.value, clock());
+        else {
+          this.weather.setMode(input.value, clock());
+          interval.disabled = this.weather.mode !== 'auto';
+        }
         save(input.name, input.value);
         this.update(0);
       });

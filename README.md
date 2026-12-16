@@ -41,15 +41,17 @@ Support for GitHub Copilot CLI, Gemini CLI and Cursor/Grok Build is planned.
 
 ## Exploring the island
 
-- Choose **Coast** (the waves) to follow the lake over the waterfall and watch the dolphins jump. **Village** (the castle) returns to the fountain. Drag to pan, use the wheel or **+** and **−** to zoom, or use the four corners to fit the island.
+- Select **Show whole village** (the four corners) to find the waterfall at the bottom of the island. Follow the cliff paths on either side to the fish and sea glass markets. Four new guild plots line the waterfront, bringing the village to 20 marked plots and room for 14 more when those fill up. Drag to pan and use the wheel or **+** and **−** to zoom.
 - Select **Day** or **Night** at the bottom left. At night, windows and street lamps light up and fireflies appear in clear weather.
-- Open the weather menu beside the moon to choose **Auto**, **Clear** or **Rain**. Auto starts clear, waits a random 1–3 minutes, then rains for 20–40 seconds and repeats. The menu shows the time until the next change.
+- Open the weather menu beside the moon to choose **Auto**, **Clear** or **Rain**. In **Auto**, use **Time between showers** to choose **Often** (20–45 seconds), **Default** (1–3 minutes), **Rare** (5–10 minutes), or a fixed wait from 30 seconds to an hour. Each shower lasts 20–40 seconds. The countdown shows when the weather will change. Changing the wait during a shower takes effect when the sky clears.
 
 Light and weather preferences stay in this browser. The moving water, dolphin jumps and rain run locally without an API key. The system's reduced motion preference disables the jumps and holds the water and rain effects still.
 
 ## Chat with other builders
 
-Open **Harbor** (the sailboat) while your agents work. Choose a display name if you like, then **Chat with builders**. There is no account to create: you join as a guest after a quick human check.
+Open **Chat** (the sailboat) while your agents work. Choose a display name if you like, complete the human check if prompted, then select **Join the Harbor**. You can join as a guest without an account.
+
+To test with two guests on one computer, leave the first village running and start a second with `npx swarm-village start --port 4748 --detach` from outside the source checkout. Open [port 4747](http://127.0.0.1:4747) and [port 4748](http://127.0.0.1:4748), choose different names and join **Harbor Commons** in each window. This lobby is public. Each server receives only the agent events sent to its own port.
 
 - **Harbor Commons** is one shared lobby for everyone who is online.
 - **1:1** pairs you with another builder. **Skip** ends that chat and pairs you with someone new straight away; you won't be paired with the same builder again right away.
@@ -83,7 +85,7 @@ Claude Code [hooks](https://code.claude.com/docs/en/hooks) of type `http` send e
 
 - The server listens on `127.0.0.1` only.
 - It rejects requests from other websites by checking `Origin`, `Sec-Fetch-Site` and `Host`. A page you visit cannot read your agents' prompts or whisper into them, and DNS rebinding is blocked.
-- Agent data is kept in memory only. The server stores hero choices in `~/.swarm-village/prefs.json`. Set `SWARM_VILLAGE_HOME` to use another folder. The browser saves only the light and weather modes in local storage.
+- Agent data is kept in memory only. The server stores hero choices in `~/.swarm-village/prefs.json`. Set `SWARM_VILLAGE_HOME` to use another folder. The browser remembers the light mode, weather mode and time between showers locally.
 - Opening Harbor can restore a multiplayer session (kept for this tab in `sessionStorage`, or shared by all tabs in `localStorage` for a guest). Sign-in information goes to the relay, which passes it to the Supabase project. A visit shares your player ID, name, hero and map position with others on that island. Display names are not unique.
 - Commons chat is visible to everyone online; 1:1 chat only to your partner. Never paste credentials or private work. Read [what the server retains](supabase/README.md) before sharing.
 - No Supabase key reaches any browser. The local page's Content Security Policy allows connections only to the local server itself; its `/relay` proxy accepts same-origin JSON posts of at most 8 KiB to a fixed list of endpoints, and forwards only the body and the `content-type` and `authorization` headers, never cookies or agent data. The game loads fonts from Google Fonts.

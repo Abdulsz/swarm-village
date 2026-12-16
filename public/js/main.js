@@ -182,7 +182,7 @@ function pickSession() {
 }
 function syncViews() {
   syncQueued = false;
-  // working agents claim plots before finished ones (matters when loading mid-swarm with >30 agents)
+  // Give working agents priority when there are more agents than available plots.
   const vis = visibleAgents().sort((p, q) => (p.status === 'done') - (q.status === 'done') || p.startedAt - q.startedAt);
   const want = new Set(vis.map((a) => a.id));
   for (const [id, v] of views) if (!want.has(id)) { v.destroy(); views.delete(id); }

@@ -41,3 +41,48 @@ test('missing or invalid saved preferences safely fall back to auto', () => {
     assert.equal(w.next, 121);
   }
 });
+
+test('saved intervals apply to the first clear spell and subsequent ones', () => {
+  for (const [interval, min, max] of [['often', 20, 45], ['default', 60, 180], ['rare', 300, 600]]) {
+    const samples = [0, .5, .8];
+    const w = new Weather('auto', 0, () => samples.shift(), interval);
+    assert.equal(w.next, min);
+    w.update(min);
+    assert.equal(w.next, min + 30);
+    w.update(min + 30);
+    assert.equal(w.next, min + 30 + min + .8 * (max - min));
+  }
+});
+
+test('a new fixed wait starts immediately while clear and leaves active rain intact', () => {
+  const w = new Weather('auto', 0, () => .5);
+  w.setRainInterval('30', 10);
+  assert.equal(w.next, 40);
+  w.update(40);
+  assert.equal(w.raining, true);
+  w.setRainInterval('600', 45);
+  assert.equal(w.raining, true);
+  assert.equal(w.next, 70);
+  w.update(70);
+  assert.equal(w.raining, false);
+  assert.equal(w.next, 670);
+});
+
+test('manual weather overrides the saved interval until returning to auto', () => {
+  for (const mode of ['clear', 'rain']) {
+    const w = new Weather(mode, 0, () => 0, '3600');
+    w.update(7200);
+    assert.equal(w.raining, mode === 'rain');
+    assert.equal(w.next, Infinity);
+    w.setMode('auto', 7200);
+    assert.equal(w.next, 10800);
+  }
+});
+
+test('invalid saved intervals restore the default wait', () => {
+  for (const interval of [null, '', '0', '-20', 'never', 'Infinity', 'constructor']) {
+    const w = new Weather('auto', 10, () => .5, interval);
+    assert.equal(w.interval, 'default');
+    assert.equal(w.next, 130);
+  }
+});

@@ -501,7 +501,7 @@ pre { border-radius: 5px; }
 #climate { left: var(--s4); }
 #climate fieldset { margin: 0; display: flex; align-items: center; gap: var(--s1); }
 .lighting { padding: 0; border: 0; }
-#climate label, #weather summary, #zoom .viewpoint {
+#climate fieldset > label, #weather summary, #zoom .viewpoint {
   position: relative;
   display: flex;
   justify-content: center;
@@ -527,7 +527,7 @@ pre { border-radius: 5px; }
 }
 #climate label:has(:focus-visible) { outline: 2px solid var(--gold-hi); outline-offset: 1px; }
 #climate svg { width: 20px; height: 20px; fill: none; stroke: var(--gold-hi); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-#climate label:hover, #weather summary:hover, #weather[open] summary { background-color: rgba(240,200,105,.14); }
+#climate fieldset > label:hover, #weather summary:hover, #weather[open] summary { background-color: rgba(240,200,105,.14); }
 #climate label:has(:checked) {
   background: var(--gold);
   box-shadow: inset 0 -2px 0 var(--gold-lo);
@@ -551,7 +551,28 @@ pre { border-radius: 5px; }
   min-inline-size: 0;
   width: max(100%, 236px);
 }
-#weather .weather-options label { flex: 1; padding: 0 var(--s2); }
+#weather .weather-options > label { flex: 1; padding: 0 var(--s2); }
+.rain-timing {
+  width: 100%;
+  display: grid;
+  gap: var(--s1);
+  padding: var(--s2) var(--s1) 0;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+#rain-interval {
+  color-scheme: dark;
+  background: #17151e;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0 var(--s2);
+  height: var(--tap);
+  font: inherit;
+  font-size: var(--t-body);
+  color: var(--ink);
+  cursor: pointer;
+}
+#rain-interval:disabled { color: var(--ink-3); border-color: var(--line-soft); cursor: default; }
 #weather-schedule { width: 100%; text-align: center; color: var(--ink-2); padding: var(--s1); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
 #zoom .icon-btn { width: var(--tap); height: var(--tap); }
 #zoom .viewpoint { width: auto; }

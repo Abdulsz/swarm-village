@@ -125,6 +125,17 @@
         <label><input type="radio" name="weather" value="auto" checked />Auto</label>
         <label><input type="radio" name="weather" value="clear" />Clear</label>
         <label><input type="radio" name="weather" value="rain" />Rain</label>
+        <div class="rain-timing">
+          <label for="rain-interval">Time between showers</label>
+          <select id="rain-interval" aria-describedby="weather-schedule">
+            <optgroup label="Variable">
+              <option value="often">Often · 20–45 sec</option>
+              <option value="default" selected>Default · 1–3 min</option>
+              <option value="rare">Rare · 5–10 min</option>
+            </optgroup>
+            <optgroup label="Fixed" id="rain-fixed"></optgroup>
+          </select>
+        </div>
         <span id="weather-schedule"></span>
       </fieldset>
     </details>

@@ -68,10 +68,31 @@ export class World {
       else if (cy === 13) { stand = [cx, 15]; spur = [cx, 11]; }
       else if (cx === -13) { stand = [-11, cy]; spur = [-11, cy]; }
       else { stand = [cx, -11]; spur = [cx, -11]; }
-      this.lots.push({ cx, cy, f: 3, stand, spur, agent: null });
-      for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) K[idx(x, y)] = 'lot';
-      K[idx(spur[0], spur[1])] = 'path';
+      this.addLot(cx, cy, stand, spur);
     }
+
+    // The two cliff walks meet the outer ring at the avenues, at a garden
+    // lane between the guilds, and at the market squares beside the lake.
+    // Append these plots after the 16 used for shared island projections.
+    for (let along = -1; along <= 17; along++) {
+      for (let out = 19; out <= R; out++) {
+        if (along >= 13) K[idx(out, along)] = K[idx(along, out)] = 'plaza';
+        else if (out === R || along <= 1 || along === 7) K[idx(out, along)] = K[idx(along, out)] = 'road';
+      }
+    }
+    for (const along of [10, 3]) {
+      this.addLot(along, 24, [along + 1, R], [along + 2, 24]);
+      this.addLot(24, along, [R, along + 1], [24, along + 2]);
+      for (let out = 23; out <= 25; out++) {
+        K[idx(along + 2, out)] = K[idx(out, along + 2)] = 'path';
+      }
+    }
+  }
+
+  addLot(cx, cy, stand, spur) {
+    this.lots.push({ cx, cy, f: 3, stand, spur, agent: null });
+    for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) this.kind[idx(x, y)] = 'lot';
+    this.kind[idx(...spur)] = 'path';
   }
 
   // ---------------------------------------------------------------- ground
@@ -169,11 +190,40 @@ export class World {
       }
     }
     this.L.groundTop.addChild(lip);
+    this.buildCliffWalks();
     // back edges: low rock lip so gaps between mountains read as land's end
     const back = new Graphics();
     back.poly([Tc.x, Tc.y, Rc.x, Rc.y, Rc.x, Rc.y + 30, Tc.x, Tc.y + 30]).fill(0x6b5038);
     back.poly([Lc.x, Lc.y, Tc.x, Tc.y, Tc.x, Tc.y + 30, Lc.x, Lc.y + 30]).fill(0x7d5e42);
     sc.addChildAt(back, 0);
+  }
+
+  buildCliffWalks() {
+    // Rope rails run along the very edge, stopping short of the ferry stairs.
+    const rails = new Graphics();
+    for (const side of [-1, 1]) {
+      const accent = side < 0 ? 0xcf4342 : 0x26889b;
+      const end = side < 0 ? 14.5 : 16.5;
+      for (let t = -1.5; t <= end; t += 2) {
+        const { x, y } = side < 0 ? iso(t, R + .45) : iso(R + .45, t);
+        if (t < end) {
+          const dx = -side * TW;
+          rails.moveTo(x, y - 14).quadraticCurveTo(x + dx / 2, y + 12, x + dx, y + TH - 14)
+            .stroke({ width: 5, color: 0x533229 })
+            .moveTo(x, y - 15).quadraticCurveTo(x + dx / 2, y + 11, x + dx, y + TH - 15)
+            .stroke({ width: 2, color: 0xffdb91 });
+          for (const u of [.25, .5, .75]) {
+            const px = x + u * dx, py = y - 13 + u * TH + 20 * u * (1 - u);
+            rails.poly([px - 6, py + side * 3, px + 6, py - side * 3, px, py + 13])
+              .fill(u === .5 ? 0xffcf65 : accent).stroke({ color: 0x55342e, width: 1 });
+          }
+        }
+        rails.roundRect(x - 4, y - 21, 8, 24, 2).fill(0x814a2a).stroke({ color: 0x412526, width: 1.5 })
+          .rect(x - 3, y - 19, 2, 20).fill(0xbd7943)
+          .ellipse(x, y - 21, 4.5, 2.5).fill(0xffcc77).stroke({ color: 0x412526, width: 1.5 });
+      }
+    }
+    this.L.groundTop.addChild(rails);
   }
 
   // ---------------------------------------------------------------- sprites
@@ -217,7 +267,7 @@ export class World {
     P('buildings', 'stall_blue', -3, 4, 2, { x: -3, y: 6, icon: 'trade', what: 'is browsing pottery' });
     // band A corners
     P('buildings', 'tavern', 13, 13, 3, { x: 15, y: 13, icon: 'brew', what: 'is having an ale' });
-    P('buildings', 'library', -13, -13, 3, { x: -11, y: -13, icon: 'scroll', what: 'is reading old scrolls' });
+    P('buildings', 'library', -13, -13, 3, { x: -11, y: -11, icon: 'scroll', what: 'is reading old scrolls' });
     P('buildings', 'townhouse', 13, -13, 3, { x: 15, y: -13 });
     P('buildings', 'cottage', -13, 13, 3, { x: -13, y: 15 });
     // ancient quarter (top corner)
@@ -227,13 +277,16 @@ export class World {
     P('buildings', 'watchtower', -21, -5, 2, { x: -19, y: -4, icon: 'scout', what: 'keeps watch' });
     // farm (right corner)
     P('buildings', 'windmill', 21, -17, 3, { x: 19, y: -17, icon: 'tinker', what: 'is grinding flour' });
-    // bottom corner – homes by the lake
-    P('buildings', 'townhouse', 21, 9, 3, { x: 19, y: 9 });
+    // Homes and stalls facing the two waterfront squares.
+    P('buildings', 'townhouse', 21, 11, 3, { x: 19, y: 11 });
     P('buildings', 'cottage', 21, 4, 3, { x: 19, y: 4 });
-    P('buildings', 'well', 20, 14, 1, { x: 19, y: 15, icon: 'brew', what: 'draws water from the well' });
-    P('buildings', 'cottage', 9, 21, 3, { x: 9, y: 19 });
+    P('buildings', 'well', 21, 16, 1, { x: 21, y: 15, icon: 'brew', what: 'draws water from the well' });
+    P('buildings', 'stall_blue', 24, 16, 2, { x: 24, y: 14, icon: 'trade', what: 'barters for sea glass' });
+    P('buildings', 'cottage', 11, 21, 3, { x: 11, y: 19 });
     P('buildings', 'townhouse', 4, 21, 3, { x: 4, y: 19 });
-    P('buildings', 'stall_red', 14, 21, 2, { x: 14, y: 19, icon: 'trade', what: 'sells fresh fish' });
+    P('buildings', 'stall_red', 15, 21, 2, { x: 15, y: 23, icon: 'trade', what: 'sells fresh fish' });
+    this.pois.push({ x: 16, y: 25, icon: 'messenger', what: 'collects letters from the ferry', name: 'harbor' });
+    this.pois.push({ x: 26, y: 7, icon: 'scout', what: 'watches for returning ships', name: 'lookout' });
     // forest edge
     P('buildings', 'cottage', -5, 21, 3, { x: -5, y: 19 });
     P('buildings', 'well', -20, 2, 1, { x: -19, y: 3, icon: 'brew', what: 'draws water' });
@@ -302,6 +355,12 @@ export class World {
       put('haystack', x, y, 0.2, { anyKind: true });
     }
     put('crates', 22, -12); put('haystack', 23, -11);
+    // Freight at the ferry and flowers flanking the lanes to the water.
+    for (const [x, y] of [[13, 24], [13, 25], [14, 25], [23, 17]]) put('crates', x, y, .15, { anyKind: true });
+    for (const [out, along, name] of [[21, 8, 'cherry'], [24, 6, 'bush_flower'], [24, 8, 'bush'], [25, 8, 'flowers']]) {
+      put(name, along, out, .15);
+      put(name, out, along, .15);
+    }
     // scattered across open land
     for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
       const k = this.kind[idx(x, y)]; if (k !== 'grass') continue;
@@ -309,6 +368,9 @@ export class World {
       if (mm >= 19 && r < 0.11) put(pick(['oak', 'pine', 'birch', 'maple', 'cherry', 'bush', 'flowers', 'boulder']), x, y, 0.6);
       else if (mm >= 11 && mm <= 16 && r < 0.07) put(pick(['bush', 'bush_flower', 'flowers', 'oak', 'birch', 'rocks']), x, y, 0.5);
     }
+    // Random trees and haystacks must not occupy a villager's destination.
+    for (const { x, y } of this.pois) this.clearDecor(x, y);
+    for (const { stand } of this.lots) this.clearDecor(...stand);
   }
 
   clearDecor(x, y) {
@@ -360,7 +422,12 @@ export class World {
     cands.sort((a, b) => (b[0] + b[1]) - (a[0] + a[1]));
     const [cx, cy] = cands[0];
     for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) this.kind[idx(x, y)] = 'lot';
-    const lot = { cx, cy, f: 3, stand: [cx + 2, cy], spur: [cx + 2, cy], agent: null, overflow: true };
+    // Open a corridor alongside the plot to the ring road in the dense
+    // coastal forest. The next overflow lot can still fill the other side.
+    const stand = [cx + 2, cy];
+    this.clearDecor(...stand);
+    for (let y = cy - 1; y > 18; y--) this.clearDecor(stand[0], y);
+    const lot = { cx, cy, f: 3, stand, spur: stand, agent: null, overflow: true };
     this.lots.push(lot);
     return lot;
   }

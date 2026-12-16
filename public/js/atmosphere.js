@@ -63,7 +63,8 @@ export class Lighting {
 
     // Warm pools at the town gates, road junctions and the path down to the lake.
     for (const [gx,gy] of [[5,2],[2,5],[-5,2],[2,-5],[9,9],[-9,9],[9,-9],[-9,-9],
-      [17,9],[9,17],[17,-9],[-9,17],[-17,9],[9,-17],[17,17],[20,17],[17,20]]) {
+      [17,9],[9,17],[17,-9],[-9,17],[-17,9],[9,-17],[17,17],[20,17],[17,20],
+      [0,25],[7,25],[12,25],[25,0],[25,7],[25,13],[25,18],[17,24]]) {
       const {x,y} = iso(gx,gy);
       const lamp = new Graphics();
       lamp.ellipse(3,0,11,3.5).fill({color:0x29212c,alpha:.28})
