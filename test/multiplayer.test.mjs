@@ -506,10 +506,11 @@ test('polling adapts to company, activity, the chat panel and tab visibility', a
   await h.tick(2000);
   assert.deepEqual([...h.timers.values()], [2000]);
 
-  // A hidden tab stops polling and catches up when visible again.
+  // Hidden visitors keep their place, then catch up on return.
   h.setHidden(true);
   await h.tick(2000);
-  assert.equal(h.timers.size, 0);
+  assert.deepEqual([...h.timers.values()], [10000]);
+  now += 7000;
   const calls = h.calls.length;
   h.setHidden(false);
   assert.deepEqual([...h.timers.values()], [0]);
@@ -521,9 +522,46 @@ test('polling adapts to company, activity, the chat panel and tab visibility', a
   h.setHidden(true);
   h.responses.village_sync = () => room({ ...home, is_open: true }, { hosting: true });
   await h.tick(2000);
-  assert.deepEqual([...h.timers.values()], [20000]);
+  assert.deepEqual([...h.timers.values()], [10000]);
   h.setHidden(false);
   assert.deepEqual([...h.timers.values()], [2000]);
+});
+
+test('Commons stays online in the background until the player disconnects', async t => {
+  const h = harness(t);
+  await h.client.resume();
+  h.responses.village_sync = () => room({ id: COMMONS, is_open: true });
+  await h.client.commons();
+  h.setHidden(true);
+  await h.tick();
+  const before = h.calls.length;
+  for (let i = 0; i < 6; i++) await h.tick(10000);
+  assert.equal(h.calls.length, before + 6);
+  for (const [rpc, args] of h.calls.slice(before)) {
+    assert.equal(rpc, 'village_sync');
+    assert.equal(args.p_island, COMMONS);
+  }
+  await h.client.disconnect();
+  h.setHidden(false);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.calls.at(-1)[0], 'village_leave');
+});
+
+test('a hidden one-to-one chat keeps syncing after a transient failure', async t => {
+  const h = harness(t);
+  await h.client.resume();
+  const match = { state: 'matched', room: 42, partner: friend, messages: [] };
+  h.responses.village_sync = () => room(home, { match });
+  await h.client.visit(home.id);
+  h.setHidden(true);
+  await h.tick();
+  h.responses.village_sync = () => fail('PT429');
+  await h.tick(10000);
+  h.responses.village_sync = () => room(home, { match });
+  await h.tick(10000);
+  assert.equal(h.snapshots.at(-1).match.state, 'matched');
+  assert.deepEqual([...h.timers.values()], [10000]);
+  assert.deepEqual(h.errors, []);
 });
 
 test('a throttled heartbeat backs off silently', async t => {

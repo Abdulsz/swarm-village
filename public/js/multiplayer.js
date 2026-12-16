@@ -8,11 +8,10 @@ export const PAIR_ROOM = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 const GUILDS = new Set(Object.values(HEROES).map(hero => hero.guild));
 const SPAWN = { x: 0, y: 6 };
 // Polling adapts to what is happening: fast while chatting with company, slow
-// when alone or idle, and paused in a hidden tab.
+// when alone, idle or in a hidden tab.
 const POLL_MS = 2000;
 const QUIET_MS = 5000;
 const IDLE_POLL_MS = 10000;
-const HIDDEN_KEEPALIVE_MS = 20000;
 const IDLE_MS = 60000;
 const MAX_BACKOFF_MS = 10000;
 const CHAT_WINDOW_MS = 30000;
@@ -440,7 +439,7 @@ export class Multiplayer {
   #lastMessageId = null;
   #activeAt = 0;
   #chatOpen = false;
-  #paused = false;
+  #lastSyncAt = -Infinity;
   #lastList;
   #lastCommons;
 
@@ -663,7 +662,7 @@ export class Multiplayer {
     this.#position = SPAWN;
     this.#players = [];
     this.#lastMessageId = null;
-    this.#paused = false;
+    this.#lastSyncAt = -Infinity;
   }
 
   // The always-open lobby. Needs no host; anyone signed in may chat there.
@@ -705,7 +704,7 @@ export class Multiplayer {
     this.#chatOpen = open === true;
     if (opened) {
       this.#activeAt = Date.now();
-      if (this.#island && !this.#paused) this.#schedule();
+      if (this.#island && !globalThis.document?.hidden) this.#schedule();
     }
   }
 
@@ -716,6 +715,7 @@ export class Multiplayer {
       const { x, y } = this.#position;
       const snapshot = await this.#rpc('village_sync', { p_island: id, p_x: x, p_y: y });
       if (generation !== this.#generation) return;
+      this.#lastSyncAt = Date.now();
       // If a host closed their village or banned us, the database has already sent us home.
       if (snapshot.island.id !== id) this.#position = SPAWN;
       const island = {
@@ -751,6 +751,8 @@ export class Multiplayer {
   }
 
   #delay() {
+    // Keep every joined room alive below the 30-second presence cutoff.
+    if (globalThis.document?.hidden) return IDLE_POLL_MS;
     const others = this.#players.some(id => id !== this.#id);
     const idle = Date.now() - this.#activeAt > IDLE_MS;
     if (this.#match && this.#match.state !== 'partner_left') return POLL_MS;
@@ -759,18 +761,8 @@ export class Multiplayer {
     return IDLE_POLL_MS;
   }
 
-  // A hidden tab stops polling. Hosts and players in a one-to-one chat keep a
-  // slow heartbeat so their island or pair survives the 30-second expiry.
   #schedule(delay = this.#delay()) {
     clearTimeout(this.#timer);
-    if (globalThis.document?.hidden) {
-      if (!this.#open && this.#match?.state !== 'matched') {
-        this.#paused = true;
-        return;
-      }
-      delay = Math.max(delay, HIDDEN_KEEPALIVE_MS);
-    }
-    this.#paused = false;
     const generation = this.#generation;
     const id = this.#island.id;
     this.#timer = setTimeout(() => {
@@ -786,8 +778,8 @@ export class Multiplayer {
   #visibilityChanged() {
     if (globalThis.document?.hidden || !this.#island) return;
     this.#activeAt = Date.now();
-    // Catch up at once after a pause; otherwise drop the slow hidden cadence.
-    this.#schedule(this.#paused ? 0 : undefined);
+    // Catch up immediately unless a recent heartbeat would hit the sync rate limit.
+    this.#schedule(Math.max(0, POLL_MS - (Date.now() - this.#lastSyncAt)));
   }
 
   #checkChatBudget() {

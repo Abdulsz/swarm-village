@@ -60,7 +60,7 @@ To test with two guests on one computer, leave the first village running and sta
 
 Only your display name, hero and (if shared) guild buildings and progress leave your computer. Prompts, code, tool output, file paths and agent logs stay local. Every install joins the same harbor through its relay with nothing to set up; set `SWARM_RELAY_URL` to your own relay's `https://` origin to run a separate harbor (see [relay/](relay/CONTRACT.md)), or to `off` to play solo. No Supabase URL or key reaches your browser, and your local server stays bound to loopback.
 
-Messages disappear after ten minutes. Chat checks for activity about every two seconds while a conversation is on screen and slows down or stops when you are idle or the tab is hidden.
+Messages disappear after ten minutes. Chat checks for activity about every two seconds during an active conversation and every ten seconds in a hidden tab. Choose **Appear offline** to disconnect. If your browser suspends the tab or your computer sleeps, other players may see you go offline after 30 seconds without an update.
 
 ## Commands
 

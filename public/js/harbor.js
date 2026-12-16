@@ -459,7 +459,7 @@ export class Harbor {
       ? this.profile.name + (this.guest ? ' · Guest' : open ? ' · Open to visitors' : ' · Private island') : '';
     $('z-harbor').classList.toggle('hosting', !!open);
     $('z-harbor').classList.toggle('unread', !!this.unread);
-    $('harbor-tabs').querySelector('[data-view="chat"]').textContent = this.unread ? 'Chat •' : 'Chat';
+    $('h-chat-unread').hidden = !this.unread;
     $('harbor-tabs').querySelector('[data-view="match"]').textContent = this.pairUnread ? '1:1 •' : '1:1';
     $('z-harbor').classList.toggle('unread', !!(this.unread || this.pairUnread));
   }
