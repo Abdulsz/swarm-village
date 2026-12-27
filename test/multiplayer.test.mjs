@@ -421,6 +421,15 @@ test('the Harbor Commons is a room without a host', async t => {
   assert.deepEqual(await h.client.list(), [{ ...host, visitors: 1, url: '' }]);
 });
 
+test('snapshots carry the online count, or null when the backend has none', async t => {
+  const h = harness(t);
+  await h.client.resume();
+  for (const [online, expected] of [[12, 12], [1, 1], [undefined, null], [0, null], [-3, null], [2.5, null], ['7', null]]) {
+    h.responses.village_sync = () => room(home, { online });
+    assert.equal((await h.client.visit(home.id)).online, expected);
+  }
+});
+
 test('a refused visit reports why, and the host can remove a visitor', async t => {
   const h = harness(t);
   await h.client.resume();

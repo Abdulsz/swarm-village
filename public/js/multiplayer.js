@@ -735,6 +735,8 @@ export class Multiplayer {
       const result = {
         ...snapshot, island, players, messages, match,
         refused: REFUSALS.has(snapshot.refused) ? snapshot.refused : null,
+        // Everyone online in any room. Null when the database predates the count.
+        online: Number.isInteger(snapshot.online) && snapshot.online > 0 ? snapshot.online : null,
       };
       this.onSnapshot?.(result);
       return result;

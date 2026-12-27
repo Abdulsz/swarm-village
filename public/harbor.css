@@ -36,7 +36,11 @@
 #harbor h2, #harbor h3 { margin: 0; color: var(--gold-hi); font: 700 18px/1.35 var(--display); }
 #harbor h2 { font-size: 20px; }
 #harbor p { margin: 6px 0 0; color: var(--muted); }
-#harbor #harbor-status { font-size: 13px; color: #c4d8e1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#harbor :is(#harbor-status,#harbor-online) { font-size: 13px; color: #c4d8e1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#harbor-online::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px;
+  border-radius: 50%; background: var(--green);
+}
 #harbor .icon-btn {
   flex: none; width: 38px; height: 38px; border: 0; border-radius: 50%;
   color: #d6e1e4; background: transparent;
@@ -300,7 +304,7 @@ body.web :is(#roster, .stats, #session-select, #panel, #chronicle, #toasts, #h-l
 }
 @media (max-height: 610px) {
   #harbor > header { padding: 4px 12px; }
-  #harbor > header > img, #harbor #harbor-status { display: none; }
+  #harbor > header > img, #harbor :is(#harbor-status,#harbor-online) { display: none; }
   #harbor #harbor-tabs button { min-height: 36px; }
   #h-partner, .h-room-head { padding-top: 4px; }
   #harbor #h-privacy { padding-bottom: 6px; }

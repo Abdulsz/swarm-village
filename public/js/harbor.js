@@ -455,6 +455,8 @@ export class Harbor {
     const src = '/assets/heroes/' + (Object.hasOwn(HEROES, hero) ? hero : 'captain') + '.webp';
     if (headerArt.getAttribute('src') !== src) headerArt.src = src;
     $('harbor-status').textContent = this.stale ? 'Reconnecting…' : '';
+    const online = this.profile && !this.unavailable && !this.stale ? this.room?.online : null;
+    $('harbor-online').textContent = !online ? '' : online === 1 ? 'Just you online' : online + ' online';
     $('h-identity').textContent = this.profile
       ? this.profile.name + (this.guest ? ' · Guest' : open ? ' · Open to visitors' : ' · Private island') : '';
     $('z-harbor').classList.toggle('hosting', !!open);
@@ -763,7 +765,6 @@ export class Harbor {
     const key = JSON.stringify([hosting, members.map(p => [p.id, p.name, this.muted.has(p.id), p.busy?.working, p.busy?.total])]);
     if (this.memberKey !== key) {
       this.memberKey = key;
-      $('h-count').textContent = players.length + ' here';
       $('h-players').replaceChildren(...members.map(player => {
         const item = node('li');
         const role = player.id === this.id ? ' (you)' : player.id === island.id && !commons ? ' (host)' : '';

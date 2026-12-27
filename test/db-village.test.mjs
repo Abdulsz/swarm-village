@@ -426,10 +426,13 @@ const publicScenarios = `
       select id, null, 0, 0, clock_timestamp(), clock_timestamp() from auth.users where id::text not like '00000000-%';
   end $$;
   set role authenticated;
-  do $$ begin
+  do $$ declare snapshot jsonb; begin
     perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000003', false);
     perform public.test_wait(2);
-    assert public.village_sync('00000000-0000-0000-0000-000000000000', 0, 6)->>'refused' = 'full';
+    -- A full commons turns the caller away, but the online count has no cap and includes them.
+    snapshot := public.village_sync('00000000-0000-0000-0000-000000000000', 0, 6);
+    assert snapshot->>'refused' = 'full';
+    assert (snapshot->>'online')::int > 100;
   end $$;
   reset role;
   select set_config('request.jwt.claim.sub', (select id::text from village_private.profiles where name = 'Crowd' limit 1), false);
@@ -915,5 +918,40 @@ const moderationScenarios = `
     perform public.village_say(commons, 'Back again');
     perform public.village_unmatch();
   end $test$;
+  -- The online count spans every room, and drops players who leave or go quiet.
+  set role authenticated;
+  do $test$
+  declare
+    host uuid := '00000000-0000-0000-0000-000000000001';
+    guest uuid := '00000000-0000-0000-0000-000000000002';
+    other uuid := '00000000-0000-0000-0000-000000000003';
+    commons uuid := '00000000-0000-0000-0000-000000000000';
+    snapshot jsonb;
+  begin
+    perform public.test_wait(90000);
+    perform set_config('request.jwt.claim.sub', host::text, false);
+    assert public.village_sync(commons, 0, 6)->>'online' = '1';
+    perform set_config('request.jwt.claim.sub', guest::text, false);
+    assert public.village_sync(commons, 0, 6)->>'online' = '2';
+    perform set_config('request.jwt.claim.sub', other::text, false);
+    snapshot := public.village_sync(null, 0, 6);
+    assert jsonb_array_length(snapshot->'players') = 1 and snapshot->>'online' = '3';
+    -- A pair talking one-to-one still counts once each.
+    perform set_config('request.jwt.claim.sub', host::text, false);
+    perform public.village_match();
+    perform set_config('request.jwt.claim.sub', guest::text, false);
+    assert public.village_match()->>'status' = 'matched';
+    perform public.test_wait(2);
+    snapshot := public.village_sync(commons, 0, 6);
+    assert snapshot#>>'{match,state}' = 'matched' and snapshot->>'online' = '3';
+    perform set_config('request.jwt.claim.sub', other::text, false);
+    perform public.village_leave();
+    perform set_config('request.jwt.claim.sub', guest::text, false);
+    perform public.test_wait(2);
+    assert public.village_sync(commons, 0, 6)->>'online' = '2';
+    perform public.test_wait(31);
+    assert public.village_sync(commons, 0, 6)->>'online' = '1';
+  end $test$;
+  reset role;
   select 'moderation tests passed';
 `;
