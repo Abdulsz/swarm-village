@@ -5,6 +5,7 @@
 // - Delivers "whispers" (user-added context) to a subagent via the hook reply's additionalContext
 import { relayUrl, legacySupabaseNotice, contentPolicy, captchaSiteKey } from './multiplayer-config.mjs';
 import { vendorFile, PIXI_PATH } from './vendor.mjs';
+import { linkedWorktree } from './worktree.mjs';
 import crypto from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
@@ -166,6 +167,7 @@ function summarizeTool(name, input = {}) {
   }
 }
 
+// cwd is the main session's folder: an isolated subagent reports its own worktree instead.
 function ensureSession(id, cwd) {
   id = str(id, 200) || 'unknown';
   cwd = str(cwd, 1000);
@@ -281,9 +283,9 @@ function handleHook(ev) {
     if (CLOSING_EVENTS.has(name)) return {};
     endedSessions.delete(str(ev.session_id, 200)); // resumed
   }
-  const session = ensureSession(ev.session_id, ev.cwd);
-  const sid = session.id;
   const agentId = str(ev.agent_id, 200) || null;
+  const session = ensureSession(ev.session_id, agentId ? '' : ev.cwd);
+  const sid = session.id;
   const agentType = str(ev.agent_type, 120) || undefined;
   const reply = {};
   if ((name === 'SubagentStart' || name === 'SubagentStop') && !agentId) return reply;
@@ -291,6 +293,8 @@ function handleHook(ev) {
   // subagents with no agent type. Agents you launch always have a type and a queued launch,
   // so an unknown, untyped agent with nothing queued is a helper: keep it out of the town.
   if (agentId && !agentType && !state.agents[agentId] && !pendingLaunches[sid]?.length) return reply;
+
+  if (state.agents[agentId]) trackFolder(state.agents[agentId], ev.cwd);
 
   // The main session is busy from your prompt (or its first action) until Claude finishes its
   // reply (Stop); in between it waits for you, and the town shows it idle with no running timer.
@@ -326,7 +330,7 @@ function handleHook(ev) {
       }
 
       if (agentId) {
-        const a = state.agents[agentId] || createAgent(sid, agentId, agentType, ev.source === 'codex');
+        const a = state.agents[agentId] || createAgent(sid, agentId, agentType, ev.source === 'codex', ev.cwd);
         a.currentTool = entry;
         a.toolCount++;
         a.lastActive = now();
@@ -398,7 +402,7 @@ function handleHook(ev) {
 
     case 'SubagentStart': {
       const existing = state.agents[agentId];
-      const a = existing || createAgent(sid, agentId, agentType, true);
+      const a = existing || createAgent(sid, agentId, agentType, true, ev.cwd);
       // a finished agent can be resumed (SendMessage); a duplicate start must not regress a working one
       if (existing?.status === 'done') {
         a.status = 'working';
@@ -415,7 +419,7 @@ function handleHook(ev) {
     }
 
     case 'SubagentStop': {
-      const a = state.agents[agentId] || createAgent(sid, agentId, agentType, false);
+      const a = state.agents[agentId] || createAgent(sid, agentId, agentType, false, ev.cwd);
       a.status = 'done';
       a.endedAt = now();
       a.currentTool = null;
@@ -439,7 +443,7 @@ function handleHook(ev) {
 // through a tool/stop event (e.g. after a server restart) only take an exact type match so they
 // don't steal a freshly launched agent's description. Codex calls every agent "default", so
 // its types never match and any of its events may take a launch.
-function createAgent(sid, agentId, agentType, fallback) {
+function createAgent(sid, agentId, agentType, fallback, cwd) {
   prunePending(sid);
   const queue = pendingLaunches[sid] || [];
   let idx = queue.findIndex((p) => p.subagentType === agentType);
@@ -468,7 +472,23 @@ function createAgent(sid, agentId, agentType, fallback) {
     whispers: [],
   };
   state.agents[agentId] = a;
+  trackFolder(a, cwd);
   return a;
+}
+
+// Display only: the branch of an agent working in a worktree of its own. Claude Code removes an
+// unchanged worktree when its agent finishes, so the last known branch is kept.
+function trackFolder(a, cwd) {
+  cwd = str(cwd, 1000);
+  if (!cwd) return;
+  a.cwd = cwd;
+  const own = linkedWorktree(cwd);
+  if (own === undefined) return;
+  const session = state.sessions[a.sessionId];
+  // After a restart an agent may report before the main session does.
+  if (!own && session && !session.cwd) { session.cwd = cwd; emitSession(session); }
+  const isolated = own && own.root !== linkedWorktree(session?.cwd)?.root;
+  a.branch = isolated ? str(own.branch, 200) : null;
 }
 
 // ---------- http ----------

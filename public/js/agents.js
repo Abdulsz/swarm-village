@@ -95,9 +95,10 @@ export class AgentView {
 
   refreshPlate() {
     const a = this.agent, rich = this.hovered || this.ctx.selectedId === this.id;
-    const key = `${a.name}|${a.avatar}|${a.type}|${a.status}|${rich}`;
+    const key = `${a.name}|${a.avatar}|${a.type}|${a.status}|${a.branch}|${rich}`;
     if (key === this.plateKey) return; this.plateKey = key;
-    this.plate.set(a.name || niceType(a.type), rich ? `${HEROES[a.avatar]?.name || ''} · ${niceType(a.type)}` : '', STATUS_COLOR[a.status] || 0xffc94d);
+    const branch = a.branch && `on ${a.branch.length > 24 ? a.branch.slice(0, 23) + '…' : a.branch}`;
+    this.plate.set(a.name || niceType(a.type), branch ? branch : rich ? `${HEROES[a.avatar]?.name || ''} · ${niceType(a.type)}` : '', STATUS_COLOR[a.status] || 0xffc94d);
   }
 
   // a finished agent was continued (e.g. SendMessage): send the hero back to its guild

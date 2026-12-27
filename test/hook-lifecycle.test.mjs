@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -173,4 +173,44 @@ test('Codex agents get their task name when a start is missed or a launch failed
   const { agents } = await state();
   assert.equal(agents.a.description, 'docs');
   assert.equal(agents.b.description, 'tests');
+});
+
+test('an isolated agent shows its branch and leaves the session folder alone', async (t) => {
+  const { hook, state } = await village(t);
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-worktree-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { stdio: 'ignore' });
+  git('init');
+  git('commit', '--allow-empty', '-m', 'init');
+  const tree = path.join(repo, '.claude', 'worktrees', 'agent-a');
+  git('worktree', 'add', '-b', 'feature/a', tree);
+  const start = (session_id, agent_id, cwd) => hook({ hook_event_name: 'SubagentStart', session_id, agent_id, agent_type: 'Explore', cwd });
+
+  await hook({ hook_event_name: 'SessionStart', session_id: 'main', cwd: repo });
+  await start('main', 'isolated', tree);
+  await start('main', 'shared', repo);
+  let s = await state();
+  assert.equal(s.sessions.main.cwd, repo);
+  assert.equal(s.agents.isolated.branch, 'feature/a');
+  assert.equal(s.agents.isolated.cwd, tree);
+  assert.equal(s.agents.shared.branch, null);
+
+  // A session that itself runs in a worktree shares it with its agents.
+  await hook({ hook_event_name: 'SessionStart', session_id: 'inside', cwd: tree });
+  await start('inside', 'together', tree);
+  // After a server restart an agent can be the first to report.
+  await start('restarted', 'first', tree);
+  await start('restarted', 'second', repo);
+  s = await state();
+  assert.equal(s.agents.together.branch, null);
+  assert.equal(s.agents.first.branch, 'feature/a');
+  assert.equal(s.sessions.restarted.cwd, repo);
+
+  // Claude Code removes an unchanged worktree when its agent finishes.
+  git('worktree', 'remove', '--force', tree);
+  await hook({ hook_event_name: 'SubagentStop', session_id: 'main', agent_id: 'isolated', agent_type: 'Explore', cwd: tree, last_assistant_message: 'done' });
+  s = await state();
+  assert.equal(s.agents.isolated.status, 'done');
+  assert.equal(s.agents.isolated.branch, 'feature/a');
+  assert.equal(s.sessions.main.cwd, repo);
 });

@@ -355,6 +355,7 @@ textarea::placeholder { color: var(--ink-3); opacity: 1; }
 .pills { gap: var(--s1); }
 .pill { border-radius: 4px; padding: 3px 7px; font-size: var(--t-xs); font-weight: 700; }
 .pill::before { width: 6px; height: 6px; }
+.pill.branch { overflow-wrap: anywhere; }
 .panel-body { padding: var(--s1) var(--s5) var(--s6); }
 #panel section { margin-top: var(--s5); }
 #panel h3 { margin-bottom: var(--s2); font-size: var(--t-sm); font-weight: 700; letter-spacing: .1em; }
@@ -412,6 +413,7 @@ pre { border-radius: 5px; }
 #tooltip .tt { font-size: var(--t-body); font-weight: 700; }
 #tooltip .ts { font-size: var(--t-xs); font-weight: 700; color: var(--gold-hi); }
 #tooltip .td { font-size: var(--t-sm); font-weight: 600; }
+#tooltip .tb { margin-bottom: 6px; font-size: var(--t-xs); font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
 #tooltip .tn { font-size: var(--t-sm); font-weight: 600; border-top: 1px solid var(--line-soft); padding-top: var(--s2); }
 
 /* loading */

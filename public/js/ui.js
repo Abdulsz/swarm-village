@@ -135,6 +135,9 @@ export class UI {
     $('p-time').textContent = dur((a.endedAt || Date.now()) - a.startedAt);
     $('p-time').hidden = false;
     $('p-actions').textContent = `${a.toolCount} actions${a.model ? ' · ' + a.model : ''}`;
+    $('p-branch').hidden = !a.branch;
+    $('p-branch').textContent = a.branch ? `Branch ${a.branch}` : '';
+    $('p-branch').title = a.branch ? a.cwd : '';
     $('p-desc').textContent = a.description || 'No quest description was given.';
     $('p-prompt-wrap').classList.toggle('hidden', !a.prompt);
     $('p-prompt').textContent = a.prompt || '';
@@ -170,6 +173,7 @@ export class UI {
     $('p-time').textContent = busy && s.busySince ? dur(Date.now() - s.busySince) : '';
     $('p-time').hidden = !$('p-time').textContent;
     $('p-actions').textContent = `${s.toolCount || 0} actions`;
+    $('p-branch').hidden = true;
     $('p-desc').textContent = s.cwd || 'Claude Code main session';
     $('p-prompt-wrap').classList.add('hidden');
     $('p-now-wrap').classList.remove('hidden');
@@ -251,7 +255,7 @@ export class UI {
     } else {
       const a = this.ctx.agents[id]; if (!a) return;
       const n = nowText(a);
-      t.innerHTML = `<div class="tt">${esc(heroTitle(a))}</div><div class="ts">${esc(niceType(a.type))} · ${STATUS_LABEL[a.status]}</div><div class="td">${esc(a.description || 'No description')}</div><div class="tn"><img src="${iconImg(n.icon)}" alt="">${esc(n.s ? `${n.t.split(' · ')[0]} ${n.s}` : n.t)}</div>`;
+      t.innerHTML = `<div class="tt">${esc(heroTitle(a))}</div><div class="ts">${esc(niceType(a.type))} · ${STATUS_LABEL[a.status]}</div><div class="td">${esc(a.description || 'No description')}</div>${a.branch ? `<div class="tb">Branch ${esc(a.branch)}</div>` : ''}<div class="tn"><img src="${iconImg(n.icon)}" alt="">${esc(n.s ? `${n.t.split(' · ')[0]} ${n.s}` : n.t)}</div>`;
     }
     t.classList.remove('hidden'); this.placeTip();
   }
