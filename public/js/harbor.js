@@ -1,5 +1,5 @@
 import { HEROES } from './config.js';
-import { Multiplayer, COMMONS } from './multiplayer.js';
+import { Multiplayer, COMMONS, hasSavedGuest } from './multiplayer.js';
 import { construction } from './sharing.js';
 
 const $ = id => document.getElementById(id);
@@ -223,6 +223,7 @@ export class Harbor {
     }
     this.tabs.forEach(tab => tab.onclick = () => this.page(tab.dataset.view));
     $('z-harbor').onclick = () => this.panel.hidden ? this.open() : this.close();
+    for (const type of ['pointerenter', 'focus']) $('z-harbor').addEventListener(type, () => this.warmCaptcha());
     $('harbor-close').onclick = () => this.close();
     $('harbor-project').onclick = () => this.open(this.peek ? undefined : 'chat');
     $('harbor-home').onclick = () => this.peek ? this.endPeek() : this.travel(this.profile.id);
@@ -244,7 +245,7 @@ export class Harbor {
       event.preventDefault();
       this.run(async () => {
         const method = this.registering ? 'signUp' : 'signIn';
-        const token = this.captchaToken();
+        const token = await this.captchaToken();
         let result;
         try { result = await this.client[method]($('h-email').value.trim(), $('h-password').value, token); }
         finally { $('h-password').value = ''; this.resetCaptcha(); }
@@ -256,7 +257,7 @@ export class Harbor {
     };
     $('h-guest').onclick = () => this.run(async () => {
       if (typeof this.client?.guest !== 'function') throw new Error('Guest chat is not available in this version yet.');
-      const token = this.captchaToken();
+      const token = await this.captchaToken();
       let result;
       try { result = await this.client.guest($('h-guest-name').value.trim() || undefined, token); }
       finally { this.resetCaptcha(); }
@@ -497,6 +498,13 @@ export class Harbor {
     } else await this.client.visit(id);
   }
 
+  // Reaching for the Chat button starts the check early, so it is often done by the click.
+  // Members and returning guests don't need it.
+  warmCaptcha() {
+    const config = this.runtime.multiplayer;
+    if (config && !this.id && !this.busy && !hasSavedGuest(config)) this.loadCaptcha();
+  }
+
   // Cloudflare Turnstile, only when the project requires CAPTCHA. One token per attempt.
   loadCaptcha() {
     const sitekey = this.runtime.captchaSiteKey;
@@ -508,23 +516,49 @@ export class Harbor {
     script.onload = () => {
       this.widget = window.turnstile.render($('h-captcha'), {
         sitekey, theme: 'dark',
-        callback: token => { this.token = token; },
+        callback: token => { this.token = token; this.captchaWait?.resolve(token); },
+        'before-interactive-callback': () => { this.captchaTick = true; this.captchaWait?.tick(); },
+        'after-interactive-callback': () => { this.captchaTick = false; },
         'expired-callback': () => { this.token = null; },
         'error-callback': () => { this.token = null; },
       });
     };
-    script.onerror = () => this.error(new Error('The captcha check could not load. Allow challenges.cloudflare.com and reload.'));
+    script.onerror = () => {
+      script.remove();
+      this.widget = undefined; // the next attempt loads it again
+      const error = new Error('The captcha check could not load. Allow challenges.cloudflare.com and try again.');
+      if (this.captchaWait) this.captchaWait.reject(error);
+      else if (!this.panel.hidden) this.error(error);
+    };
     document.head.append(script);
   }
 
-  captchaToken() {
+  // Resolves once the check passes, so pressing Join early waits instead of failing.
+  async captchaToken() {
     if (!this.runtime.captchaSiteKey) return undefined;
-    if (!this.token) throw new Error('Complete the captcha check first.');
-    return this.token;
+    if (this.token) return this.token;
+    let timer;
+    try {
+      return await new Promise((resolve, reject) => {
+        const tick = () => { clearTimeout(timer); this.info('Tick the box below to continue.'); };
+        this.captchaWait = { resolve, reject, tick };
+        this.info('Checking your browser…');
+        timer = setTimeout(() => {
+          this.resetCaptcha();
+          reject(new Error('The check is taking too long. Try again.'));
+        }, 30000);
+        if (this.captchaTick) tick();
+        this.loadCaptcha();
+      });
+    } finally {
+      clearTimeout(timer);
+      this.captchaWait = null;
+    }
   }
 
   resetCaptcha() {
     this.token = null;
+    this.captchaTick = false;
     if (this.widget != null) window.turnstile?.reset(this.widget);
   }
 

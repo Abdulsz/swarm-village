@@ -214,6 +214,10 @@ test('local sessions are tied to the relay behind /relay', async t => {
   const a = harness(t, { signedIn: false, relay: '/relay', relayId: 'aaaaaaaaaaaaaaaa' });
   await a.client.guest(undefined, 'token');
   assert.ok(t.localStorage.getItem('swarm-village-local-aaaaaaaaaaaaaaaa-guest'));
+  // The Chat button asks this before a client exists: a returning guest needs no human check.
+  const { hasSavedGuest } = await import('../public/js/multiplayer.js');
+  assert.equal(hasSavedGuest({ relay: '/relay', relayId: 'aaaaaaaaaaaaaaaa' }), true);
+  assert.equal(hasSavedGuest({ relay: '/relay', relayId: 'bbbbbbbbbbbbbbbb' }), false);
   // The server now points at a different relay: the saved guest token is not sent there.
   const b = harness(t, { signedIn: false, relay: '/relay', relayId: 'bbbbbbbbbbbbbbbb' });
   assert.ok(!(await b.client.resume()));

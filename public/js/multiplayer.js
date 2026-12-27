@@ -223,6 +223,16 @@ let localRelayId = '';
 const storagePrefix = relay => 'swarm-village-' + (relay === '/relay' ? 'local-' + localRelayId : new URL(relay).host);
 const guestKey = relay => storagePrefix(relay) + '-guest';
 
+// Whether this browser already has a guest session, without contacting the relay.
+export function hasSavedGuest({ relay, relayId = '' }) {
+  try {
+    const name = relayBase(relay) === '/relay' ? 'local-' + relayId : new URL(relay).host;
+    return Boolean(globalThis.localStorage.getItem('swarm-village-' + name + '-guest'));
+  } catch {
+    return false;
+  }
+}
+
 // Only these fields of a session are kept.
 function sessionOf(value) {
   if (!value || typeof value !== 'object') return null;
@@ -471,11 +481,7 @@ export class Multiplayer {
   }
 
   #hasGuestSession() {
-    try {
-      return Boolean(globalThis.localStorage.getItem(guestKey(relayBase(this.#config.relay))));
-    } catch {
-      return false;
-    }
+    return hasSavedGuest({ ...this.#config, relayId: localRelayId });
   }
 
   // This tab's email session first, then the guest session shared by all tabs.
