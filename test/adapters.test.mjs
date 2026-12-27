@@ -246,7 +246,7 @@ test('Codex install, reinstall, status, previews and uninstall preserve other se
         assert.ok(command.startsWith("'"));
       }
       assert.deepEqual(group, { hooks: [{
-        type: 'command', command, ...(WINDOWS ? { commandWindows } : {}), timeout: ev === 'SessionStart' ? 10 : 5,
+        type: 'command', command, ...(WINDOWS ? { commandWindows } : {}), timeout: ev === 'SessionStart' ? 30 : 15,
       }] });
     }
   }
@@ -369,4 +369,29 @@ test('installed hook command runs through the platform shell and posts the event
     throw error;
   }
   assert.deepEqual(posts, [{ type: 'application/json', body: { ...pre, source: 'codex' } }]);
+});
+
+test('a village started by the installed SessionStart hook releases the pipes and stays up', async (t) => {
+  const env = sandbox(t);
+  const probe = http.createServer();
+  await new Promise((r) => probe.listen(0, '127.0.0.1', r));
+  const port = String(probe.address().port);
+  await new Promise((r) => probe.close(r));
+  await cli(env, 'install', '--agent', 'codex', '--port', port);
+  const [handler] = JSON.parse(read(path.join(env.CODEX_HOME, 'hooks.json'))).hooks.SessionStart[0].hooks;
+  const [shell, args] = WINDOWS ? ['powershell', ['-NoProfile', '-Command', handler.commandWindows]] : ['sh', ['-c', handler.command]];
+  const health = async () => { try { return await (await fetch(`http://127.0.0.1:${port}/api/health`)).json(); } catch { return null; } };
+  t.after(async () => { const h = await health(); if (h) { process.kill(h.pid); await new Promise((r) => setTimeout(r, 300)); } });
+  // Codex waits for "close", not "exit": a village holding the pipes would run into the timeout.
+  const closed = await new Promise((resolve) => {
+    const child = spawn(shell, args, { env: { ...env, SWARM_VILLAGE_NO_START: '0', SWARM_RELAY_URL: 'off' }, stdio: ['pipe', 'pipe', 'pipe'] });
+    const timer = setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); resolve(false); }, handler.timeout * 1000);
+    child.stdout.resume(); child.stderr.resume();
+    child.on('close', () => { clearTimeout(timer); resolve(true); });
+    child.stdin.end(JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'cx', cwd: env.CODEX_HOME }));
+  });
+  assert.equal(closed, true, 'the hook kept its pipes open until the timeout');
+  assert.equal((await health())?.app, 'swarm-village');
+  const state = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+  assert.deepEqual(Object.keys(state.sessions), ['cx']);
 });

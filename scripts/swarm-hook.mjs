@@ -49,7 +49,21 @@ async function healthy(port) {
   try { return r.ok && JSON.parse(r.text)?.app === 'swarm-village'; } catch { return false; }
 }
 
-async function launch(port) {
+// Windows: a child inherits every open pipe of its parents, even with its own stdio set. A
+// village started that way holds Codex's pipes open, so Codex waits for the hook until its
+// timeout and then kills the village. Start-Process (ShellExecute) passes no handles on, so
+// use it to run this script again with --launch, which starts the village from there.
+function relaunchClean(port) {
+  const quoted = `"${fileURLToPath(import.meta.url)}" --launch --port ${port}`;
+  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    'Start-Process -WindowStyle Hidden -FilePath $env:SWARM_LAUNCH_NODE -ArgumentList $env:SWARM_LAUNCH_ARGS'], {
+    env: { ...process.env, SWARM_LAUNCH_NODE: process.execPath, SWARM_LAUNCH_ARGS: quoted }, stdio: 'ignore', windowsHide: true,
+  });
+  child.on('error', () => {});
+}
+
+async function launch(port, clean = process.platform !== 'win32') {
+  if (!clean) { relaunchClean(port); return waitHealthy(port, 8000); }
   const home = process.env.SWARM_VILLAGE_HOME || path.join(os.homedir(), '.swarm-village');
   const env = { ...process.env, SWARM_VILLAGE_PORT: String(port), SWARM_VILLAGE_HOME: home };
   const server = fileURLToPath(new URL('../server/server.mjs', import.meta.url));
@@ -62,7 +76,11 @@ async function launch(port) {
     if (!child.pid) return false;
     fs.writeFileSync(path.join(home, `server-${port}.pid`), String(child.pid));
   } finally { fs.closeSync(log); }
-  const deadline = Date.now() + 4000;
+  return waitHealthy(port, 4000);
+}
+
+async function waitHealthy(port, ms) {
+  const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
     if (await healthy(port)) return true;
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -77,7 +95,9 @@ async function forward(argv) {
   };
   const source = arg('--source');
   const port = Number(arg('--port', process.env.SWARM_VILLAGE_PORT ?? 4747));
-  if (!SOURCES.includes(source) || !Number.isInteger(port) || port < 1 || port > 65535) return;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return;
+  if (argv.includes('--launch')) { await launch(port, true); return; }
+  if (!SOURCES.includes(source)) return;
 
   const event = normalize(source, JSON.parse(await readStdin()));
   if (!event) return;

@@ -329,7 +329,7 @@ function updateCodexHooks(remove) {
     const commands = codexCommands(process.execPath, script, port, process.platform === 'win32');
     for (const ev of CODEX_EVENTS) {
       if (hooks[ev] !== undefined && !Array.isArray(hooks[ev])) fail(`Refusing to edit ${file}: hooks.${ev} is not an array.`);
-      const handler = { type: 'command', ...commands, timeout: ev === 'SessionStart' ? 10 : 5 };
+      const handler = { type: 'command', ...commands, timeout: ev === 'SessionStart' ? 30 : 15 };
       (hooks[ev] ??= []).push({ hooks: [handler] });
     }
     if (isDeepStrictEqual(data, before)) {

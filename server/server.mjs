@@ -326,7 +326,7 @@ function handleHook(ev) {
       }
 
       if (agentId) {
-        const a = state.agents[agentId] || createAgent(sid, agentId, agentType, false);
+        const a = state.agents[agentId] || createAgent(sid, agentId, agentType, ev.source === 'codex');
         a.currentTool = entry;
         a.toolCount++;
         a.lastActive = now();
@@ -376,6 +376,11 @@ function handleHook(ev) {
       if ((ev.tool_name === 'Agent' || ev.tool_name === 'Task') && failed && pendingLaunches[sid]) {
         const q = pendingLaunches[sid], i = q.findIndex((p) => p.toolUseId === str(ev.tool_use_id, 200));
         if (i >= 0) q.splice(i, 1);
+      }
+      // Codex never reports a failed launch, only a successful one
+      else if (ev.tool_name === 'Agent' || ev.tool_name === 'Task') {
+        const launch = pendingLaunches[sid]?.find((p) => p.toolUseId === str(ev.tool_use_id, 200));
+        if (launch) launch.confirmed = true;
       }
       if ((ev.tool_name === 'Agent' || ev.tool_name === 'Task') && ev.tool_response && typeof ev.tool_response === 'object') {
         const r = ev.tool_response;
@@ -432,12 +437,13 @@ function handleHook(ev) {
 
 // fallback=true (SubagentStart) may take the oldest launch of another type; agents first seen
 // through a tool/stop event (e.g. after a server restart) only take an exact type match so they
-// don't steal a freshly launched agent's description.
+// don't steal a freshly launched agent's description. Codex calls every agent "default", so
+// its types never match and any of its events may take a launch.
 function createAgent(sid, agentId, agentType, fallback) {
   prunePending(sid);
   const queue = pendingLaunches[sid] || [];
   let idx = queue.findIndex((p) => p.subagentType === agentType);
-  if (idx < 0 && queue.length && fallback) idx = 0;
+  if (idx < 0 && queue.length && fallback) idx = Math.max(0, queue.findIndex((p) => p.confirmed));
   const launch = idx >= 0 ? queue.splice(idx, 1)[0] : null;
   const type = agentType || launch?.subagentType || 'agent';
   const a = {

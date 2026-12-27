@@ -158,3 +158,19 @@ test('the session menu hides quiet sessions but never the one on screen', async 
   assert.deepEqual(ids('old'), ['new', 'idle', 'old']);
   assert.deepEqual(ids(null), ['new', 'idle']);
 });
+
+test('Codex agents get their task name when a start is missed or a launch failed', async (t) => {
+  const { hook, state } = await village(t);
+  const base = { session_id: 'cx', source: 'codex' };
+  const launch = (id, name) => hook({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_use_id: id, tool_input: { subagent_type: name, description: name } });
+  const launched = (id) => hook({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_use_id: id, tool_input: {} });
+  await launch('t1', 'failed'); // Codex sends nothing more about a launch that failed
+  await launch('t2', 'docs'); await launched('t2');
+  await hook({ ...base, hook_event_name: 'SubagentStart', agent_id: 'a', agent_type: 'default' });
+  await launch('t3', 'tests'); await launched('t3');
+  await hook({ ...base, hook_event_name: 'PreToolUse', agent_id: 'b', agent_type: 'default', tool_name: 'Bash', tool_use_id: 'x', tool_input: { command: 'npm test' } });
+  await hook({ ...base, hook_event_name: 'SubagentStart', agent_id: 'b', agent_type: 'default' }); // late
+  const { agents } = await state();
+  assert.equal(agents.a.description, 'docs');
+  assert.equal(agents.b.description, 'tests');
+});
