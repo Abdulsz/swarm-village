@@ -121,12 +121,12 @@ async function hookSessionStart() {
   process.exitCode = 0;
 }
 
-// Install as a Claude Code plugin; fall back to settings-file hooks without the claude CLI.
+// Install or update the Claude Code plugin; fall back to settings-file hooks without the claude CLI.
 function install() {
   const source = val('--marketplace') || MARKETPLACE;
   // npm installs claude as a .cmd shim on Windows, which needs a shell; quote every argument.
   const win = process.platform === 'win32';
-  const claude = (args, opts) => spawnSync('claude', win ? args.map((a) => `"${a}"`) : args, { shell: win, ...opts });
+  const claude = (args, opts) => (win ? spawnSync(['claude', ...args.map((a) => `"${a}"`)].join(' '), { shell: true, ...opts }) : spawnSync('claude', args, opts));
   const run = (args) => claude(args, { stdio: 'inherit' });
   const probe = claude(['--version'], { encoding: 'utf8' });
   if (probe.status !== 0) {
@@ -134,10 +134,22 @@ function install() {
     return installHooks();
   }
   if (!source || /["'`$%^&|;<>\n\r]/.test(source)) fail(`Invalid marketplace: ${source}`);
-  const added = run(['plugin', 'marketplace', 'add', source]);
-  const installed = added.status === 0 && run(['plugin', 'install', 'swarm-village@swarm-village']);
-  if (!installed || installed.status !== 0) fail('Plugin install failed. You can still use: npx swarm-village install-hooks');
-  console.log(`${c.green('✔')} Installed the Swarm Village plugin. New Claude Code sessions start the village automatically.`);
+  // `marketplace add` and `install` leave existing copies at their old version, so look first.
+  const list = (args) => { try { const v = JSON.parse(claude([...args, '--json'], { encoding: 'utf8' }).stdout); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const PLUGIN = 'swarm-village@swarm-village';
+  const existing = list(['plugin', 'list']).find((p) => p?.id === PLUGIN && p.scope === 'user');
+  const known = list(['plugin', 'marketplace', 'list']).some((m) => m?.name === 'swarm-village');
+  const steps = [
+    ['plugin', 'marketplace', 'add', source],
+    ...(known ? [['plugin', 'marketplace', 'update', 'swarm-village']] : []),
+    existing ? ['plugin', 'update', PLUGIN, '--scope', 'user'] : ['plugin', 'install', PLUGIN],
+  ];
+  if (!steps.every((args) => run(args).status === 0)) {
+    fail(existing ? 'Plugin update failed. Your installed version still works.' : 'Plugin install failed. You can still use: npx swarm-village install-hooks');
+  }
+  if (existing?.enabled === false) console.log(`The plugin is turned off. Turn it on with: claude plugin enable ${PLUGIN}`);
+  else if (existing) console.log(`${c.green('✔')} The Swarm Village plugin is up to date. Restart open Claude Code sessions to use it.`);
+  else console.log(`${c.green('✔')} Installed the Swarm Village plugin. New Claude Code sessions start the village automatically.`);
   // Plugin hooks are not deduplicated against settings-file hooks: remove the old ones.
   if (!has('--keep-hooks')) {
     const file = settingsPath();
@@ -381,7 +393,7 @@ function help() {
 
 ${c.bold('Usage')}  npx swarm-village <command> [options]
 
-  ${c.gold('install')}           Install the Claude Code plugin (recommended)
+  ${c.gold('install')}           Install or update the Claude Code plugin (recommended)
       --agent NAME         claude (default) or codex
       --marketplace SRC    Marketplace repo or path (default ${MARKETPLACE})
       --keep-hooks         Leave older settings-file hooks in place

@@ -13,11 +13,12 @@ Use Node.js 22 or later for this checkout. Run `npm ci` and `npm start` to open 
 Install it as a Claude Code plugin. You need Node.js on your PATH.
 
 ```sh
-claude plugin marketplace add Abdulsz/swarm-village
-claude plugin install swarm-village@swarm-village
+npx swarm-village@latest install
 ```
 
-Inside a session, `/plugin marketplace add Abdulsz/swarm-village` followed by `/plugin install swarm-village@swarm-village` does the same. `npx swarm-village install` runs both commands for you and removes hooks left by an older `install-hooks`.
+Run the same command later to update, then restart open Claude Code sessions. It also removes hooks left by an older `install-hooks`.
+
+To install without npx, run `claude plugin marketplace add Abdulsz/swarm-village` and then `claude plugin install swarm-village@swarm-village`. Inside a session, use `/plugin` in place of `claude plugin`.
 
 Start a new Claude Code session. The plugin starts the village in the background and opens it in your browser the first time. Afterwards it lives at <http://127.0.0.1:4747>. Give the session work that uses subagents and the heroes will appear.
 
@@ -66,7 +67,7 @@ Messages disappear after ten minutes. Chat checks for activity about every two s
 
 | Command | What it does |
 | --- | --- |
-| `install` | Installs the Claude Code plugin from the `Abdulsz/swarm-village` marketplace (or `--marketplace <repo or path>`), then removes older settings-file hooks unless you pass `--keep-hooks`. Falls back to `install-hooks` when the `claude` CLI is missing. |
+| `install` | Installs or updates the Claude Code plugin from the `Abdulsz/swarm-village` marketplace (or `--marketplace <repo or path>`), then removes older settings-file hooks unless you pass `--keep-hooks`. Falls back to `install-hooks` when the `claude` CLI is missing. |
 | `install-hooks` | Adds the hooks to your user settings (`~/.claude/settings.json`). Use `--project` to write `./.claude/settings.json` instead, `--port N` to change the port and `--dry-run` to preview the change. Your settings file is backed up first, and an existing install is replaced, never duplicated. |
 | `uninstall-hooks` | Removes only the hook entries Swarm Village added and leaves everything else as it was. |
 | `start` | Starts the server on `127.0.0.1:4747` and opens the village. Add `--detach` to run it in the background, `--no-open` to skip the browser, or `--if-not-running` to do nothing if a village is already up. |

@@ -103,3 +103,49 @@ test('the server drops a duplicate event posted by both plugin and settings hook
   const state = await (await fetch(base + '/api/state')).json();
   assert.equal(state.sessions.s1.toolCount, 2);
 });
+
+// A stand-in `claude` that records its arguments and answers the two list commands.
+async function installWith(t, { plugins = [], marketplaces = [], failOn = '' }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'swarm-install-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const log = path.join(dir, 'log'), script = path.join(dir, 'fake.cjs');
+  fs.writeFileSync(log, '');
+  fs.writeFileSync(script, `const args = process.argv.slice(2).join(' ');
+    if (args === 'plugin list --json') console.log(${JSON.stringify(JSON.stringify(plugins))});
+    else if (args === 'plugin marketplace list --json') console.log(${JSON.stringify(JSON.stringify(marketplaces))});
+    else if (args !== '--version') require('fs').appendFileSync(${JSON.stringify(log)}, args + '\\n');
+    if (${JSON.stringify(failOn)} && args.startsWith(${JSON.stringify(failOn)})) process.exit(1);`);
+  fs.writeFileSync(path.join(dir, 'claude.cmd'), `@"${process.execPath}" "${script}" %*\r\n`);
+  fs.writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  const result = await cli(['install'], '', { [key]: dir + path.delimiter + process.env[key], CLAUDE_CONFIG_DIR: dir });
+  return { ...result, calls: fs.readFileSync(log, 'utf8').trim().split('\n') };
+}
+const ADD = 'plugin marketplace add Abdulsz/swarm-village', REFRESH = 'plugin marketplace update swarm-village';
+const INSTALL = 'plugin install swarm-village@swarm-village', UPDATE = 'plugin update swarm-village@swarm-village --scope user';
+const ours = { id: 'swarm-village@swarm-village', scope: 'user', enabled: true }, market = { name: 'swarm-village' };
+
+test('install adds the plugin the first time and updates it after that', async (t) => {
+  const fresh = await installWith(t, {});
+  assert.equal(fresh.code, 0, fresh.err);
+  assert.deepEqual(fresh.calls, [ADD, INSTALL]);
+  assert.match(fresh.out, /Installed the Swarm Village plugin/);
+  const again = await installWith(t, { plugins: [ours], marketplaces: [market] });
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(again.calls, [ADD, REFRESH, UPDATE]);
+  assert.match(again.out, /up to date/);
+  // An old marketplace copy, or a copy in one project only, still ends in a current user install.
+  const project = await installWith(t, { plugins: [{ ...ours, scope: 'project' }], marketplaces: [market] });
+  assert.deepEqual(project.calls, [ADD, REFRESH, INSTALL]);
+});
+
+test('install reports a failed update and a plugin that is turned off', async (t) => {
+  const failed = await installWith(t, { plugins: [ours], marketplaces: [market], failOn: REFRESH });
+  assert.equal(failed.code, 1);
+  assert.match(failed.err, /update failed/);
+  assert.deepEqual(failed.calls, [ADD, REFRESH]);
+  const off = await installWith(t, { plugins: [{ ...ours, enabled: false }], marketplaces: [market] });
+  assert.equal(off.code, 0);
+  assert.match(off.out, /claude plugin enable/);
+  assert.doesNotMatch(off.out, /up to date/);
+});
