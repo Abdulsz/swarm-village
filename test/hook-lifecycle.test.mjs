@@ -126,3 +126,35 @@ test('the main session is idle between turns and busy from the prompt until Stop
   assert.equal(idle.busy, false);
   assert.equal(idle.busySince, null);
 });
+
+test('a closed session leaves with its agents, and only new work brings it back', async (t) => {
+  const { hook, state } = await village(t);
+  const agent = { session_id: 'closed', agent_id: 'a1', agent_type: 'Explore' };
+  await hook({ ...agent, hook_event_name: 'SubagentStart' });
+  await hook({ hook_event_name: 'SubagentStart', session_id: 'open', agent_id: 'b1', agent_type: 'Explore' });
+  await hook({ hook_event_name: 'SessionEnd', session_id: 'closed', reason: 'prompt_input_exit' });
+  let s = await state();
+  assert.deepEqual(Object.keys(s.sessions), ['open']);
+  assert.deepEqual(Object.keys(s.agents), ['b1']);
+  // Late events and unknown sessions do not add one.
+  await hook({ ...agent, hook_event_name: 'SubagentStop', last_assistant_message: 'late' });
+  await hook({ hook_event_name: 'Stop', session_id: 'closed' });
+  await hook({ hook_event_name: 'SessionEnd', session_id: 'never-seen', reason: 'other' });
+  s = await state();
+  assert.deepEqual(Object.keys(s.sessions), ['open']);
+  assert.deepEqual(Object.keys(s.agents), ['b1']);
+  await hook({ hook_event_name: 'UserPromptSubmit', session_id: 'closed', prompt: 'hi again' });
+  await hook({ hook_event_name: 'Stop', session_id: 'closed', last_assistant_message: 'hello' });
+  assert.equal((await state()).sessions.closed.busy, false);
+});
+
+test('the session menu hides quiet sessions but never the one on screen', async () => {
+  const { menuSessions, QUIET_SESSION_MS } = await import('../public/js/sessions.js');
+  const now = 10 * QUIET_SESSION_MS;
+  const sessions = Object.fromEntries([['old', QUIET_SESSION_MS], ['idle', QUIET_SESSION_MS - 1], ['new', 0]]
+    .map(([id, ago]) => [id, { id, lastSeen: now - ago }]));
+  const ids = (current) => menuSessions(sessions, current, now).map((s) => s.id);
+  assert.deepEqual(ids('new'), ['new', 'idle']);
+  assert.deepEqual(ids('old'), ['new', 'idle', 'old']);
+  assert.deepEqual(ids(null), ['new', 'idle']);
+});

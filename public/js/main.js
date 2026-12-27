@@ -209,6 +209,8 @@ function syncViews() {
 const toolTimes = [];
 setInterval(() => { const cut = Date.now() - 60000; while (toolTimes.length && toolTimes[0] < cut) toolTimes.shift(); ui.renderStats(toolTimes.length); }, 1000);
 
+setInterval(() => ui.renderSession(), 60000); // quiet sessions leave the menu without an event
+
 let booted = false;
 function connect() {
   if (runtime.web) { $('conn').className = 'conn visitor'; $('conn-text').textContent = 'Visitor'; $('session-name').textContent = 'Public harbor'; return; }
@@ -233,8 +235,11 @@ function connect() {
         if (prev && prev.avatar !== a.avatar) ui.renderRoster();
       }
       if (ctx.selectedId === a.id) ui.renderPanel();
-    } else if (msg.type === 'remove') { // server pruned old finished agents
+    } else if (msg.type === 'remove') { // server pruned old finished agents, or a session closed
       for (const id of msg.ids || []) { delete ctx.agents[id]; retired.delete(id); }
+      for (const id of msg.sessions || []) delete ctx.sessions[id];
+      if (msg.sessions && ctx.selectedId && (!ctx.sessions[ctx.currentSession] || msg.ids?.includes(ctx.selectedId))) ctx.select(null);
+      pickSession();
       scheduleSync();
     } else if (msg.type === 'session') {
       ctx.sessions[msg.session.id] = msg.session; pickSession(); scheduleSync();

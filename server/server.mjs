@@ -184,6 +184,21 @@ function pruneSessions(keep) {
   ids.filter((id) => !busy.has(id)).sort((p, q) => state.sessions[p].lastSeen - state.sessions[q].lastSeen)
     .slice(0, ids.length - MAX_SESSIONS).forEach((id) => { delete state.sessions[id]; delete pendingLaunches[id]; });
 }
+// Claude Code said the session closed: forget it and its agents.
+const endedSessions = new Set();
+function endSession(id) {
+  id = str(id, 200);
+  if (!id) return;
+  endedSessions.delete(id);
+  endedSessions.add(id);
+  if (endedSessions.size > 1000) endedSessions.delete(endedSessions.values().next().value);
+  if (!state.sessions[id]) return;
+  const ids = Object.values(state.agents).filter((a) => a.sessionId === id).map((a) => a.id);
+  for (const agent of ids) delete state.agents[agent];
+  delete state.sessions[id];
+  delete pendingLaunches[id];
+  broadcast({ type: 'remove', ids, sessions: [id] });
+}
 function pruneAgents() {
   const done = Object.values(state.agents).filter((a) => a.status === 'done');
   if (done.length <= MAX_AGENTS_DONE) return;
@@ -254,11 +269,18 @@ function duplicate(ev) {
   return false;
 }
 
-const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop']);
+const HOOK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'Stop', 'SessionEnd']);
+// Events that only finish something. One arriving late must not bring a closed session back.
+const CLOSING_EVENTS = new Set(['PostToolUse', 'PostToolUseFailure', 'SubagentStop', 'Stop']);
 function handleHook(ev) {
   if (!ev || typeof ev !== 'object' || Array.isArray(ev)) return {};
   const name = ev.hook_event_name;
   if (!HOOK_EVENTS.has(name) || duplicate(ev)) return {};
+  if (name === 'SessionEnd') { endSession(ev.session_id); return {}; }
+  if (endedSessions.has(str(ev.session_id, 200))) {
+    if (CLOSING_EVENTS.has(name)) return {};
+    endedSessions.delete(str(ev.session_id, 200)); // resumed
+  }
   const session = ensureSession(ev.session_id, ev.cwd);
   const sid = session.id;
   const agentId = str(ev.agent_id, 200) || null;

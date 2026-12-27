@@ -1,5 +1,6 @@
 // DOM HUD: roster, detail panel, chronicle feed, toasts, tooltip, stats.
 import { HEROES, CAT, niceType, heroTitle } from './config.js';
+import { menuSessions } from './sessions.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -68,7 +69,7 @@ export class UI {
     const { sessions, currentSession } = this.ctx;
     const s = sessions[currentSession];
     $('session-name').textContent = s ? (s.cwd ? s.cwd.split(/[\\/]/).filter(Boolean).pop() : s.id.slice(0, 8)) : 'Awaiting the orchestrator';
-    const list = Object.values(sessions).sort((p, q) => q.lastSeen - p.lastSeen);
+    const list = menuSessions(sessions, currentSession);
     const sel = $('session-select');
     sel.classList.toggle('hidden', list.length < 2);
     const html = list.map((x) => `<option value="${esc(x.id)}" ${x.id === currentSession ? 'selected' : ''}>${esc((x.cwd || x.id).split(/[\\/]/).filter(Boolean).pop())}</option>`).join('');
